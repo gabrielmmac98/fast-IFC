@@ -1,0 +1,9 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+*.tsbuildinfo
+screenshot-*.png
+delivery/
+desktop/app/
+desktop/*.syso

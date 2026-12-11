@@ -1,0 +1,1444 @@
+import { renderProfiles, type RenderProfile, type Theme } from "./preferences";
+import { buildSection, type Section } from "./section";
+import * as T from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { MeshBVH, acceleratedRaycast } from "three-mesh-bvh";
+import {
+  boxCorners,
+  projectMeasure,
+  triangleEdges,
+  workAxes,
+  type Constraint,
+} from "./precision";
+import type { BatchData, ElementData } from "./model-data";
+export type Item = Omit<ElementData, "bounds"> & {
+  bounds?: number[];
+  mesh?: T.Mesh;
+};
+export type Measurement = {
+  id: number;
+  value: number;
+  a: number[];
+  b: number[];
+  dx: number;
+  dy: number;
+  dz: number;
+  constraint: string;
+  yaw: number;
+  projected: boolean;
+};
+export type RenderStats = {
+  calls: number;
+  triangles: number;
+  ratio: number;
+  ms: number;
+  meshes: number;
+};
+type Snap = {
+  point: T.Vector3;
+  raw: T.Vector3;
+  normal: T.Vector3;
+  kind: string;
+  resolved: string;
+  projected: boolean;
+  item: Item | null;
+};
+type Mark = { data: Measurement; start: T.Vector3; end: T.Vector3 };
+const esc = (s: string) =>
+  s.replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ]!,
+  );
+export class Viewer {
+  renderer: T.WebGLRenderer;
+  scene = new T.Scene();
+  camera: T.PerspectiveCamera;
+  controls: OrbitControls;
+  model = new T.Group();
+  items: Item[] = [];
+  itemMap = new Map<number, Item>();
+  ray = new T.Raycaster();
+  pointer = new T.Vector2();
+  clipping = new T.Plane(new T.Vector3(0, -1, 0), 1e8);
+  bounds = new T.Box3();
+  sphere = new T.Sphere();
+  selected: Item | null = null;
+  selection = new T.Group();
+  hidden = new Set<string>();
+  grid: T.GridHelper;
+  cutHelper: T.PlaneHelper;
+  onView: (view: string) => void = () => {};
+  onSelect: (item: Item | null) => void = () => {};
+  onMeasure: (m: Measurement) => void = () => {};
+  onInfo: (s: string) => void = () => {};
+  onAlignment: (deg: number) => void = () => {};
+  onFaceCut: () => void = () => {};
+  onPivot: (s: string) => void = () => {};
+  onStats: (stats: RenderStats) => void = () => {};
+  interacting = false;
+  resize: ResizeObserver;
+  frame = 0;
+  timer = 0;
+  disposed = false;
+  profile: RenderProfile = "eco";
+  get low() {
+    return this.profile !== "high";
+  }
+  lastDraw = 0;
+  statsAt = 0;
+  drawTimes: number[] = [];
+  yaw = 0;
+  snapEnabled = true;
+  constraint: Constraint = "free";
+  start: T.Vector3 | null = null;
+  startNormal = new T.Vector3(0, 1, 0);
+  startKind = "Face";
+  hover: Snap | null = null;
+  marks: Mark[] = [];
+  overlay: SVGSVGElement;
+  hud: HTMLDivElement;
+  axisHud: HTMLDivElement;
+  modeValue = "select";
+  lastPointer = 0;
+  measureId = 0;
+  down = { x: 0, y: 0 };
+  pivot: T.Vector3 | null = null;
+  cutState = { active: false, axis: "Z", percent: 65 };
+  facePlane: T.Plane | null = null;
+  reverse = false;
+  showCutPlane = true;
+  edgeCache = new WeakMap<T.BufferGeometry, Uint8Array>();
+  materials = new Set<T.Material>();
+  showFill = true;
+  showEdges = false;
+  section: Section | null = null;
+  sectionTimer = 0;
+  sectionLayer = new T.Group();
+  edgeLayer = new T.Group();
+  sectionOutline = new T.Group();
+
+  constructor(public el: HTMLDivElement) {
+    this.renderer = new T.WebGLRenderer({
+      antialias: false,
+      powerPreference: "low-power",
+      preserveDrawingBuffer: true,
+      logarithmicDepthBuffer: true,
+    });
+    this.renderer.setPixelRatio(renderProfiles.eco.scale);
+    this.renderer.setClearColor("#eef1f1");
+    this.renderer.localClippingEnabled = true;
+    this.renderer.outputColorSpace = T.SRGBColorSpace;
+    el.appendChild(this.renderer.domElement);
+    this.camera = new T.PerspectiveCamera(35, 1, 0.02, 1000);
+    this.camera.position.set(36, 26, 40);
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.mouseButtons = {
+      LEFT: T.MOUSE.ROTATE,
+      MIDDLE: T.MOUSE.PAN,
+      RIGHT: T.MOUSE.PAN,
+    };
+    this.renderer.domElement.addEventListener("mousedown", (event) => {
+      if (event.button === 1) event.preventDefault();
+    });
+    this.renderer.domElement.addEventListener("auxclick", (event) =>
+      event.preventDefault(),
+    );
+    this.controls.enableDamping = false;
+    this.controls.maxPolarAngle = Math.PI * 0.98;
+    this.controls.addEventListener("change", this.render);
+    this.controls.addEventListener("start", () => {
+      this.interacting = true;
+      this.resolution();
+    });
+    this.controls.addEventListener("end", () => {
+      this.interacting = false;
+      this.resolution();
+    });
+    this.scene.add(new T.HemisphereLight(0xffffff, 0xb1b8af, 1.6));
+    const sun = new T.DirectionalLight(0xffffff, 1.8);
+    sun.position.set(-15, 30, 20);
+    this.scene.add(sun);
+    this.scene.add(
+      this.model,
+      this.selection,
+      this.sectionLayer,
+      this.edgeLayer,
+      this.sectionOutline,
+    );
+    this.grid = new T.GridHelper(1, 50, 0xc6d1ca, 0xd7ded9);
+    (this.grid.material as T.Material).transparent = true;
+    (this.grid.material as T.Material).opacity = 0.55;
+    this.scene.add(this.grid);
+    this.cutHelper = new T.PlaneHelper(this.clipping, 10, 0x299978);
+    this.cutHelper.visible = false;
+    this.scene.add(this.cutHelper);
+    this.overlay = document.createElementNS(
+      "http://www.w3.org/2000/svg",
+      "svg",
+    );
+    this.overlay.classList.add("precision-overlay");
+    this.overlay.setAttribute("aria-label", "Cotas e pontos de medição");
+    el.appendChild(this.overlay);
+    this.hud = document.createElement("div");
+    this.hud.className = "precision-hud";
+    el.appendChild(this.hud);
+    this.axisHud = document.createElement("div");
+    this.axisHud.className = "workframe-hud";
+    el.appendChild(this.axisHud);
+    this.resize = new ResizeObserver(() => {
+      this.camera.aspect = el.clientWidth / el.clientHeight;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(el.clientWidth, el.clientHeight);
+      this.render();
+    });
+    this.resize.observe(el);
+    this.renderer.domElement.addEventListener("pointerdown", (e) => {
+      this.down = { x: e.clientX, y: e.clientY };
+    });
+    this.renderer.domElement.addEventListener("click", this.click);
+    this.renderer.domElement.addEventListener("pointermove", this.move);
+    this.renderer.domElement.addEventListener("pointerleave", () => {
+      this.hover = null;
+      this.render();
+    });
+    this.renderer.domElement.addEventListener("dblclick", this.doubleClick);
+    this.demo();
+    this.reindex();
+    this.quality(this.profile);
+  }
+  get mode() {
+    return this.modeValue;
+  }
+  set mode(value: string) {
+    if (this.modeValue !== value) {
+      this.cancelMeasure();
+      this.modeValue = value;
+    }
+    this.controls.mouseButtons.LEFT =
+      value === "pan" ? T.MOUSE.PAN : T.MOUSE.ROTATE;
+    this.hud.style.display = value === "measure" ? "block" : "none";
+    this.render();
+  }
+  render = () => {
+    if (this.disposed || this.frame || this.timer) return;
+    const delay = this.low
+      ? Math.max(0, 33 - (performance.now() - this.lastDraw))
+      : 0;
+    this.timer = window.setTimeout(() => {
+      this.timer = 0;
+      this.frame = requestAnimationFrame(() => {
+        this.frame = 0;
+        if (this.disposed) return;
+        this.updateDepth();
+        const at = performance.now();
+        this.renderer.render(this.scene, this.camera);
+        this.drawTimes.push(performance.now() - at);
+        if (this.drawTimes.length > 20) this.drawTimes.shift();
+        this.lastDraw = performance.now();
+        this.drawOverlay();
+        if (this.lastDraw - this.statsAt > 500) {
+          this.statsAt = this.lastDraw;
+          this.onStats({
+            calls: this.renderer.info.render.calls,
+            triangles: this.renderer.info.render.triangles,
+            ratio: this.renderer.getPixelRatio(),
+            ms:
+              this.drawTimes.reduce((a, b) => a + b, 0) / this.drawTimes.length,
+            meshes: this.model.children.length,
+          });
+        }
+      });
+    }, delay);
+  };
+  updateDepth() {
+    const distance = this.camera.position.distanceTo(this.sphere.center),
+      radius = Math.max(this.sphere.radius, 1);
+    const near = Math.max(
+        0.01,
+        Math.min(radius * 0.001, 1),
+        distance - radius * 1.1,
+      ),
+      far = Math.max(near + 1, distance + radius * 1.5);
+    if (
+      Math.abs(this.camera.near - near) > 0.001 ||
+      Math.abs(this.camera.far - far) > 0.001
+    ) {
+      this.camera.near = near;
+      this.camera.far = far;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+  makeMaterial(
+    vertexColors = false,
+    opacity = 1,
+    color?: T.ColorRepresentation,
+  ) {
+    const common = {
+      color: color ?? 0xffffff,
+      vertexColors,
+      side: T.DoubleSide,
+      clippingPlanes: [this.clipping],
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1,
+    };
+    const material = this.low
+      ? new T.MeshLambertMaterial(common)
+      : new T.MeshStandardMaterial({
+          ...common,
+          roughness: 0.85,
+          metalness: 0,
+          opacity,
+          transparent: opacity < 0.99,
+          depthWrite: opacity >= 0.99,
+        });
+    this.materials.add(material);
+    return material;
+  }
+  box(
+    w: number,
+    h: number,
+    d: number,
+    x: number,
+    y: number,
+    z: number,
+    color: string,
+    floor: string,
+    type: string,
+    name?: string,
+  ) {
+    const mesh = new T.Mesh(
+      new T.BoxGeometry(w, h, d),
+      this.makeMaterial(false, 1, color),
+    );
+    mesh.userData = { floor, opacity: 1, color };
+    mesh.position.set(x, y, z);
+    const id = this.items.length + 1;
+    mesh.userData.itemID = id;
+    this.model.add(mesh);
+    this.items.push({ id, name: name || type, type, floor, mesh });
+    return mesh;
+  }
+  addBatch(group: T.Group, data: BatchData) {
+    const geometry = new T.BufferGeometry();
+    geometry.setAttribute("position", new T.BufferAttribute(data.positions, 3));
+    geometry.setAttribute(
+      "normal",
+      new T.BufferAttribute(data.normals, 3, true),
+    );
+    geometry.setAttribute("color", new T.BufferAttribute(data.colors, 3, true));
+    geometry.setIndex(new T.BufferAttribute(data.indices, 1));
+    geometry.boundsTree = MeshBVH.deserialize(data.bvh, geometry, {
+      setIndex: false,
+    });
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    const mesh = new T.Mesh(geometry, this.makeMaterial(true, data.opacity));
+    mesh.raycast = acceleratedRaycast;
+    mesh.userData = {
+      floor: data.floor,
+      opacity: data.opacity,
+      ids: data.ids,
+      edges: data.edges,
+      ranges: data.ranges,
+    };
+    group.add(mesh);
+  }
+  disposeGroup(group: T.Group) {
+    const geometries = new Set<T.BufferGeometry>(),
+      materials = new Set<T.Material>();
+    group.traverse((o) => {
+      if (o instanceof T.Mesh || o instanceof T.Line) {
+        geometries.add(o.geometry);
+        (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) =>
+          materials.add(m),
+        );
+      }
+    });
+    geometries.forEach((g) => {
+      g.boundsTree = undefined;
+      g.dispose();
+    });
+    materials.forEach((m) => {
+      m.dispose();
+      this.materials.delete(m);
+    });
+    group.clear();
+  }
+  reindex() {
+    this.itemMap = new Map(this.items.map((i) => [i.id, i]));
+    this.model.updateMatrixWorld(true);
+  }
+  adopt(group: T.Group, elements: ElementData[]) {
+    this.clear();
+    this.scene.remove(this.model);
+    this.model = group;
+    this.items = elements;
+    this.scene.add(group);
+    this.reindex();
+    this.yaw = 0;
+    this.reverse = false;
+    this.facePlane = null;
+    this.clipping.constant = 1e8;
+    this.cutState.active = false;
+    this.cutHelper.visible = false;
+    this.drawTimes = [];
+    this.quality(this.profile, true);
+    this.fit();
+    this.onAlignment(0);
+    this.setEdges(this.showEdges);
+  }
+  clear() {
+    clearTimeout(this.sectionTimer);
+    this.sectionTimer = 0;
+    this.section = null;
+    this.disposeGroup(this.sectionLayer);
+    this.disposeGroup(this.sectionOutline);
+    this.disposeGroup(this.edgeLayer);
+    this.select(null);
+    this.disposeGroup(this.model);
+    this.items = [];
+    this.itemMap.clear();
+    this.clearMeasures();
+    this.hidden.clear();
+    this.pivot = null;
+    this.onPivot("");
+  }
+  demo() {
+    this.clear();
+    const wall = "#e3e1d7",
+      slab = "#f6f3ea",
+      glass = "#597c7e",
+      frame = "#d0cfc5";
+    this.box(29, 0.3, 23, 0, -0.25, 0, "#c6c9bf", "Terreno", "Terreno");
+    this.box(22, 0.16, 16, 0, -0.03, 0, "#d9d9cb", "Terreno", "Pavimentação");
+    for (let floor = 0; floor < 4; floor++) {
+      let y = floor * 3.25;
+      let f = ["Térreo", "1º pavimento", "2º pavimento", "Cobertura"][floor];
+      this.box(20, 0.28, 12, 0, y, 0, slab, f, "Lajes", `Laje · ${f}`);
+      if (floor === 3) continue;
+      // masonry rear and sides
+      this.box(20, 2.95, 0.24, 0, y + 1.62, -5.8, wall, f, "Paredes");
+      this.box(0.26, 2.95, 11.5, -9.8, y + 1.62, 0, wall, f, "Paredes");
+      this.box(0.26, 2.95, 11.5, 9.8, y + 1.62, 0, wall, f, "Paredes");
+      for (let x = -8.8; x <= 9; x += 2.35) {
+        this.box(0.32, 3.1, 0.4, x, y + 1.65, 5.55, wall, f, "Pilares");
+        this.box(
+          1.96,
+          2.22,
+          0.1,
+          x + 1.12,
+          y + 1.55,
+          5.47,
+          glass,
+          f,
+          "Janelas",
+        );
+        this.box(
+          2.05,
+          0.14,
+          0.2,
+          x + 1.12,
+          y + 0.48,
+          5.6,
+          frame,
+          f,
+          "Esquadrias",
+        );
+        this.box(
+          0.08,
+          2.28,
+          0.15,
+          x + 1.12,
+          y + 1.55,
+          5.56,
+          frame,
+          f,
+          "Esquadrias",
+        );
+      }
+      this.box(20, 0.48, 0.35, 0, y + 2.98, 5.7, wall, f, "Vigas");
+      for (let z = -4.6; z < 4; z += 2.5) {
+        this.box(0.12, 1.9, 1.9, 9.96, y + 1.65, z, glass, f, "Janelas");
+        this.box(0.18, 0.08, 1.9, 10.03, y + 1.65, z, frame, f, "Esquadrias");
+        this.box(0.18, 2, 0.08, 10.03, y + 1.65, z, frame, f, "Esquadrias");
+      }
+      // balcony slab, railing and terracotta vertical screens
+      this.box(20.7, 0.22, 2.05, 0, y + 0.18, 6.1, slab, f, "Sacadas");
+      if (floor > 0) {
+        this.box(
+          20.6,
+          0.06,
+          0.06,
+          0,
+          y + 1.22,
+          7.03,
+          "#8b9792",
+          f,
+          "Guarda-corpos",
+        );
+        this.box(
+          20.6,
+          0.65,
+          0.035,
+          0,
+          y + 0.82,
+          7.03,
+          "#b3c5c0",
+          f,
+          "Guarda-corpos",
+        );
+        for (let x = -10; x <= 10; x += 2.5)
+          this.box(
+            0.045,
+            1.02,
+            0.05,
+            x,
+            y + 0.73,
+            7.03,
+            "#8b9792",
+            f,
+            "Guarda-corpos",
+          );
+      }
+      for (let x = -7.1; x < -3.9; x += 0.26)
+        this.box(0.1, 2.8, 0.32, x, y + 1.75, 6.4, "#a66f50", f, "Brises");
+      // interiors
+      for (let x = -5; x < 9; x += 5)
+        this.box(0.15, 2.7, 10, x, y + 1.5, -0.2, wall, f, "Paredes");
+    }
+    this.box(20.6, 0.5, 0.2, 0, 10.02, 5.95, slab, "Cobertura", "Platibandas");
+    this.box(0.2, 0.5, 12, -10.2, 10.02, 0, slab, "Cobertura", "Platibandas");
+    this.box(0.2, 0.5, 12, 10.2, 10.02, 0, slab, "Cobertura", "Platibandas");
+    this.box(20.6, 0.5, 0.2, 0, 10.02, -5.95, slab, "Cobertura", "Platibandas");
+    this.box(7, 0.12, 6, -4, 9.97, -1, "#a9b49b", "Cobertura", "Jardim");
+    this.box(
+      5.3,
+      1.1,
+      3,
+      5,
+      10.4,
+      -2,
+      "#deded3",
+      "Cobertura",
+      "Casa de máquinas",
+    );
+    for (const [x, z] of [
+      [-12, 6],
+      [-12, -5],
+      [12, -7],
+      [11, 8],
+    ]) {
+      this.box(1.7, 0.6, 1.7, x, 0.25, z, "#c7c9bb", "Terreno", "Jardineiras");
+      let leaf = new T.Mesh(
+        new T.IcosahedronGeometry(1.2, 1),
+        new T.MeshStandardMaterial({ color: "#819b70", roughness: 1 }),
+      );
+      leaf.scale.set(0.8, 1.35, 0.8);
+      leaf.position.set(x, 2, z);
+      this.model.add(leaf);
+      this.box(0.16, 1.6, 0.16, x, 0.8, z, "#97846d", "Terreno", "Paisagismo");
+    }
+    // entry steps
+    for (let i = 0; i < 3; i++)
+      this.box(
+        3.5,
+        0.15,
+        1.1,
+        4,
+        -0.04 - i * 0.08,
+        7.1 + i * 0.65,
+        "#dedfd4",
+        "Térreo",
+        "Escadas",
+      );
+    this.fit();
+  }
+  fit() {
+    this.model.updateMatrixWorld(true);
+    this.bounds.setFromObject(this.model);
+    this.bounds.getBoundingSphere(this.sphere);
+    const center = this.sphere.center,
+      size = this.bounds.getSize(new T.Vector3()),
+      r = Math.max(size.x, size.y, size.z, 1);
+    this.controls.target.copy(center);
+    this.camera.position
+      .copy(center)
+      .add(
+        new T.Vector3(r * 1.15, r * 0.82, r * 1.36).applyAxisAngle(
+          new T.Vector3(0, 1, 0),
+          T.MathUtils.degToRad(this.yaw),
+        ),
+      );
+    this.controls.minDistance = Math.max(0.01, r * 0.0001);
+    this.controls.maxDistance = r * 20;
+    this.pivot = null;
+    this.grid.scale.setScalar(r * 3);
+    this.grid.position.set(
+      center.x,
+      this.bounds.min.y - Math.max(0.02, r * 0.001),
+      center.z,
+    );
+    this.grid.rotation.y = T.MathUtils.degToRad(this.yaw);
+    this.cutHelper.size = r * 1.2;
+    this.onPivot("");
+    this.controls.update();
+    this.onView("iso");
+    this.statsAt = 0;
+    this.render();
+  }
+  view(v: string) {
+    const c = this.controls.target.clone(),
+      r = this.sphere.radius * 2.4;
+    const axes = workAxes(this.yaw);
+    let offset =
+      v === "top"
+        ? new T.Vector3(axes.Y.x * 0.00001, r, axes.Y.z * 0.00001)
+        : v === "front"
+          ? axes.Y.multiplyScalar(r)
+          : v === "side"
+            ? axes.X.multiplyScalar(r)
+            : new T.Vector3(r * 0.7, r * 0.5, r * 0.8).applyAxisAngle(
+                new T.Vector3(0, 1, 0),
+                T.MathUtils.degToRad(this.yaw),
+              );
+    this.camera.position.copy(c).add(offset);
+    this.controls.update();
+    this.onView(v);
+    this.render();
+  }
+  select(item: Item | null) {
+    this.disposeGroup(this.selection);
+    this.selected = item;
+    if (item) {
+      for (const obj of this.model.children) {
+        if (!(obj instanceof T.Mesh)) continue;
+        const positions: number[] = [];
+        if (obj.userData.itemID === item.id) {
+          const geom = obj.geometry.index
+            ? obj.geometry.toNonIndexed()
+            : obj.geometry.clone();
+          geom.applyMatrix4(obj.matrixWorld);
+          const mat = new T.MeshBasicMaterial({
+            color: "#38b38d",
+            transparent: true,
+            opacity: 0.4,
+            depthWrite: false,
+            side: T.DoubleSide,
+            clippingPlanes: [this.clipping],
+            polygonOffset: true,
+            polygonOffsetFactor: -2,
+            polygonOffsetUnits: -2,
+          });
+          this.selection.add(new T.Mesh(geom, mat));
+        } else if (obj.userData.ranges) {
+          const attr = obj.geometry.getAttribute("position"),
+            index = obj.geometry.index!;
+          for (const range of obj.userData.ranges as BatchData["ranges"]) {
+            if (range.id !== item.id) continue;
+            for (let i = range.start; i < range.start + range.count; i++) {
+              const v = index.getX(i);
+              positions.push(attr.getX(v), attr.getY(v), attr.getZ(v));
+            }
+          }
+          if (positions.length) {
+            const geom = new T.BufferGeometry();
+            geom.setAttribute(
+              "position",
+              new T.Float32BufferAttribute(positions, 3),
+            );
+            const mat = new T.MeshBasicMaterial({
+              color: "#38b38d",
+              transparent: true,
+              opacity: 0.4,
+              depthWrite: false,
+              side: T.DoubleSide,
+              clippingPlanes: [this.clipping],
+              polygonOffset: true,
+              polygonOffsetFactor: -2,
+              polygonOffsetUnits: -2,
+            });
+            this.selection.add(new T.Mesh(geom, mat));
+          }
+        }
+      }
+    }
+    this.onSelect(item);
+    this.render();
+  }
+  elementBox(item: Item) {
+    if (item.bounds)
+      return new T.Box3(
+        new T.Vector3().fromArray(item.bounds),
+        new T.Vector3().fromArray(item.bounds, 3),
+      );
+    const box = new T.Box3();
+    this.items
+      .filter((i) => i.id === item.id && i.mesh)
+      .forEach((i) => box.union(new T.Box3().setFromObject(i.mesh!)));
+    return box;
+  }
+  elementSize(item: Item) {
+    return this.elementBox(item).getSize(new T.Vector3());
+  }
+  getItem(hit: T.Intersection) {
+    const mesh = hit.object as T.Mesh;
+    const id = mesh.userData.ids?.[hit.faceIndex ?? 0] ?? mesh.userData.itemID;
+    return (
+      this.itemMap.get(id) || this.items.find((i) => i.mesh === mesh) || null
+    );
+  }
+  pointerRay(e: { clientX: number; clientY: number }) {
+    const rect = this.el.getBoundingClientRect();
+    this.pointer.set(
+      ((e.clientX - rect.left) / rect.width) * 2 - 1,
+      (-(e.clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    this.camera.updateMatrixWorld();
+    this.ray.setFromCamera(this.pointer, this.camera);
+    (this.ray as T.Raycaster & { firstHitOnly: boolean }).firstHitOnly = true;
+    if (
+      this.cutState.active &&
+      this.clipping.distanceToPoint(this.ray.ray.origin) < 0
+    ) {
+      const point = this.ray.ray.intersectPlane(this.clipping, new T.Vector3());
+      if (!point) return false;
+      this.ray.ray.origin
+        .copy(point)
+        .addScaledVector(this.ray.ray.direction, 1e-7);
+    }
+    return true;
+  }
+  pick(e: { clientX: number; clientY: number }) {
+    if (!this.pointerRay(e)) return null;
+    const visible = this.model.children.filter((o) => o.visible);
+    const hits = this.ray.intersectObjects(visible, false);
+    return (
+      hits.find(
+        (h) =>
+          !this.cutState.active ||
+          this.clipping.distanceToPoint(h.point) >= -1e-6,
+      ) || null
+    );
+  }
+  screen(p: T.Vector3) {
+    const v = p.clone().project(this.camera);
+    return {
+      x: ((v.x + 1) * this.el.clientWidth) / 2,
+      y: ((1 - v.y) * this.el.clientHeight) / 2,
+      visible: v.z >= -1 && v.z <= 1,
+    };
+  }
+  snap(e: MouseEvent | PointerEvent): Snap | null {
+    const hit = this.pick(e);
+    const sectionSnap = this.snapSection(e, hit);
+    const rect = this.el.getBoundingClientRect(),
+      mouse = new T.Vector2(e.clientX - rect.left, e.clientY - rect.top);
+    let point: T.Vector3,
+      normal: T.Vector3,
+      kind = "Face",
+      item: Item | null = null;
+    if (sectionSnap) {
+      point = sectionSnap.point;
+      normal = this.clipping.normal.clone();
+      kind = sectionSnap.kind;
+    } else if (hit) {
+      const mesh = hit.object as T.Mesh;
+      point = hit.point.clone();
+      normal = hit
+        .face!.normal.clone()
+        .applyNormalMatrix(new T.Matrix3().getNormalMatrix(mesh.matrixWorld));
+      item = this.getItem(hit);
+      if (this.snapEnabled && hit.face) {
+        const position = mesh.geometry.getAttribute("position"),
+          ids = [hit.face.a, hit.face.b, hit.face.c];
+        const verts = ids.map((i) =>
+          new T.Vector3()
+            .fromBufferAttribute(position, i)
+            .applyMatrix4(mesh.matrixWorld),
+        );
+        let best = 10;
+        for (const v of verts) {
+          const s = this.screen(v),
+            dist = mouse.distanceTo(new T.Vector2(s.x, s.y));
+          if (
+            s.visible &&
+            dist < best &&
+            (!this.cutState.active || this.clipping.distanceToPoint(v) >= -1e-6)
+          ) {
+            best = dist;
+            point.copy(v);
+            kind = "Vértice";
+          }
+        }
+        if (kind !== "Vértice") {
+          let flags: Uint8Array = mesh.userData.edges;
+          if (!flags) {
+            flags = this.edgeCache.get(mesh.geometry)!;
+            if (!flags) {
+              const arr = position.array,
+                index =
+                  mesh.geometry.index?.array ??
+                  Uint32Array.from({ length: position.count }, (_, i) => i);
+              flags = triangleEdges(arr, index, position.itemSize);
+              this.edgeCache.set(mesh.geometry, flags);
+            }
+          }
+          const mask = flags[hit.faceIndex ?? 0];
+          for (let j = 0; j < 3; j++) {
+            if (!(mask & (1 << j))) continue;
+            const candidate = new T.Vector3();
+            this.ray.ray.distanceSqToSegment(
+              verts[j],
+              verts[(j + 1) % 3],
+              undefined,
+              candidate,
+            );
+            const s = this.screen(candidate),
+              dist = mouse.distanceTo(new T.Vector2(s.x, s.y));
+            if (
+              s.visible &&
+              dist < best &&
+              (!this.cutState.active ||
+                this.clipping.distanceToPoint(candidate) >= -1e-6)
+            ) {
+              best = dist;
+              point.copy(candidate);
+              kind = "Aresta";
+            }
+          }
+        }
+      }
+    } else if (this.start && !this.startKind.startsWith("Corte")) {
+      normal = this.startNormal.clone();
+      const planeNormal =
+        this.constraint === "face"
+          ? normal
+          : this.constraint === "horizontal"
+            ? new T.Vector3(0, 1, 0)
+            : this.camera.getWorldDirection(new T.Vector3());
+      const plane = new T.Plane().setFromNormalAndCoplanarPoint(
+        planeNormal,
+        this.start,
+      );
+      const p = this.ray.ray.intersectPlane(plane, new T.Vector3());
+      if (!p || (this.cutState.active && this.clipping.distanceToPoint(p) < 0))
+        return null;
+      point = p;
+      kind = "Plano";
+    } else return null;
+    const raw = point.clone();
+    const projected = this.start
+      ? projectMeasure(
+          this.start,
+          point,
+          this.startNormal,
+          this.measureConstraint(e.shiftKey),
+          this.yaw,
+        )
+      : { point, resolved: "free", projected: false };
+    return {
+      point: projected.point,
+      raw,
+      normal,
+      kind,
+      resolved: projected.resolved,
+      projected: projected.projected,
+      item,
+    };
+  }
+  measureConstraint(shift: boolean): Constraint {
+    if (shift) return "ortho";
+    return this.constraint === "free" && this.startKind.startsWith("Corte")
+      ? "face"
+      : this.constraint;
+  }
+
+  move = (e: PointerEvent) => {
+    if (
+      this.mode !== "measure" ||
+      e.buttons ||
+      performance.now() - this.lastPointer < 35
+    )
+      return;
+    this.lastPointer = performance.now();
+    this.hover = this.snap(e);
+    this.render();
+  };
+  click = (e: MouseEvent) => {
+    if (
+      e.button !== 0 ||
+      Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y) > 5
+    )
+      return;
+    if (this.mode === "measure") {
+      const snap = this.snap(e);
+      if (!snap) return;
+      this.hover = snap;
+      if (!this.start) {
+        this.start = snap.point.clone();
+        this.startNormal.copy(snap.normal);
+        this.startKind = snap.kind;
+      } else {
+        const value = this.start.distanceTo(snap.point);
+        if (value < 1e-6) {
+          this.onInfo("Escolha um ponto final diferente.");
+          return;
+        }
+        const info = projectMeasure(
+          this.start,
+          snap.raw,
+          this.startNormal,
+          this.measureConstraint(e.shiftKey),
+          this.yaw,
+        );
+        const data: Measurement = {
+          id: ++this.measureId,
+          value,
+          a: this.start.toArray(),
+          b: snap.point.toArray(),
+          dx: info.dx,
+          dy: info.dy,
+          dz: info.dz,
+          constraint: snap.resolved,
+          yaw: this.yaw,
+          projected: snap.projected,
+        };
+        this.marks.push({
+          data,
+          start: this.start.clone(),
+          end: snap.point.clone(),
+        });
+        this.onMeasure(data);
+        this.start = null;
+        this.hover = null;
+      }
+      this.render();
+      return;
+    }
+    const hit = this.pick(e);
+    if (!hit) return;
+    if (this.mode === "align") {
+      const normal = hit
+        .face!.normal.clone()
+        .applyNormalMatrix(
+          new T.Matrix3().getNormalMatrix(hit.object.matrixWorld),
+        );
+      normal.y = 0;
+      if (normal.length() < 0.1) {
+        this.onInfo(
+          "Escolha uma face vertical de parede para alinhar a planta.",
+        );
+        return;
+      }
+      normal.normalize();
+      this.setYaw(T.MathUtils.radToDeg(Math.atan2(normal.x, normal.z)));
+      this.view("front");
+      this.onInfo(
+        "Alinhamento definido pela parede. Vistas, eixos e cortes usam esta direção.",
+      );
+      return;
+    }
+    if (this.mode === "cut-face") {
+      const normal = hit
+        .face!.normal.clone()
+        .applyNormalMatrix(
+          new T.Matrix3().getNormalMatrix(hit.object.matrixWorld),
+        );
+      if (normal.dot(this.camera.position.clone().sub(hit.point)) < 0)
+        normal.negate();
+      this.facePlane = new T.Plane().setFromNormalAndCoplanarPoint(
+        normal,
+        hit.point,
+      );
+      this.reverse = false;
+      this.cut(true, "face", 50);
+      this.onFaceCut();
+      return;
+    }
+    if (this.mode === "select") this.select(this.getItem(hit));
+  };
+  doubleClick = (e: MouseEvent) => {
+    if (e.button !== 0) return;
+    if (this.mode !== "select" && this.mode !== "pan") return;
+    const hit = this.pick(e);
+    if (!hit) return;
+    const item = this.getItem(hit);
+    if (!item) return;
+    this.controls.target.copy(this.elementBox(item).getCenter(new T.Vector3()));
+    this.pivot = this.controls.target.clone();
+    this.onPivot(item.name);
+    this.controls.update();
+    this.render();
+  };
+  setYaw(deg: number) {
+    if (!Number.isFinite(deg)) return;
+    this.cancelMeasure();
+    this.yaw = ((deg % 360) + 360) % 360;
+    this.grid.rotation.y = T.MathUtils.degToRad(this.yaw);
+    this.cut(this.cutState.active, this.cutState.axis, this.cutState.percent);
+    this.onAlignment(this.yaw);
+    this.render();
+  }
+  setConstraint(value: Constraint) {
+    this.constraint = value;
+    this.hover = null;
+    this.render();
+  }
+  cancelMeasure() {
+    this.start = null;
+    this.hover = null;
+    this.render();
+  }
+  clearMeasures() {
+    this.marks = [];
+    this.cancelMeasure();
+    this.render();
+  }
+  deleteMeasure(id: number) {
+    this.marks = this.marks.filter((m) => m.data.id !== id);
+    this.render();
+  }
+  undoMeasure() {
+    if (this.start) {
+      this.cancelMeasure();
+      return null;
+    }
+    const old = this.marks.pop();
+    this.render();
+    return old?.data.id ?? null;
+  }
+  setFill(show: boolean) {
+    this.showFill = show;
+    this.sectionLayer.visible = show;
+    this.render();
+  }
+
+  setEdges(show: boolean) {
+    this.showEdges = show;
+    this.edgeLayer.visible = show;
+    this.sectionOutline.visible = show;
+    if (show) this.drawSectionOutline();
+    if (show && !this.edgeLayer.children.length) {
+      const material = new T.LineBasicMaterial({
+        color: 0x525e58,
+        transparent: true,
+        opacity: 0.48,
+        depthWrite: false,
+        clippingPlanes: [this.clipping],
+      });
+      for (const object of this.model.children) {
+        const mesh = object as T.Mesh;
+        if (!mesh.isMesh) continue;
+        const geometry = mesh.geometry;
+        const pos = geometry.getAttribute("position");
+        const index =
+          geometry.index?.array ??
+          Uint32Array.from({ length: pos.count }, (_, i) => i);
+        const masks =
+          mesh.userData.edges ?? triangleEdges(pos.array, index, pos.itemSize);
+        const vertices: number[] = [];
+        for (let i = 0; i < masks.length; i++) {
+          for (let j = 0; j < 3; j++) {
+            if (!(masks[i] & (1 << j))) continue;
+            for (const at of [index[i * 3 + j], index[i * 3 + ((j + 1) % 3)]])
+              vertices.push(pos.getX(at), pos.getY(at), pos.getZ(at));
+          }
+        }
+        if (!vertices.length) continue;
+        const lines = new T.LineSegments(
+          new T.BufferGeometry().setAttribute(
+            "position",
+            new T.Float32BufferAttribute(vertices, 3),
+          ),
+          material,
+        );
+        lines.matrix.copy(mesh.matrixWorld);
+        lines.matrixAutoUpdate = false;
+        lines.userData.floor = mesh.userData.floor;
+        lines.visible = mesh.visible;
+        lines.renderOrder = 1;
+        this.edgeLayer.add(lines);
+      }
+      if (!this.edgeLayer.children.length) material.dispose();
+    }
+    this.render();
+  }
+
+  scheduleSection() {
+    clearTimeout(this.sectionTimer);
+    this.sectionTimer = 0;
+    this.section = null;
+    this.disposeGroup(this.sectionLayer);
+    this.disposeGroup(this.sectionOutline);
+    if (!this.cutState.active) return;
+    this.sectionTimer = window.setTimeout(() => this.updateSection(), 110);
+  }
+
+  updateSection() {
+    clearTimeout(this.sectionTimer);
+    this.sectionTimer = 0;
+    this.section = buildSection(this.model.children, this.clipping);
+    const fill = this.section.fill;
+    if (fill.length) {
+      const geometry = new T.BufferGeometry().setAttribute(
+        "position",
+        new T.Float32BufferAttribute(fill, 3),
+      );
+      const material = new T.MeshBasicMaterial({
+        color: 0xb5aa91,
+        side: T.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      });
+      this.sectionLayer.add(new T.Mesh(geometry, material));
+    }
+    this.sectionLayer.visible = this.showFill;
+    if (this.showEdges) this.drawSectionOutline();
+    this.render();
+  }
+
+  drawSectionOutline() {
+    if (this.sectionOutline.children.length || !this.section?.segments.length)
+      return;
+    const positions = new Float32Array(this.section.segments.length * 6);
+    this.section.segments.forEach(({ a, b }, index) => {
+      a.toArray(positions, index * 6);
+      b.toArray(positions, index * 6 + 3);
+    });
+    const geometry = new T.BufferGeometry().setAttribute(
+      "position",
+      new T.BufferAttribute(positions, 3),
+    );
+    this.sectionOutline.add(
+      new T.LineSegments(
+        geometry,
+        new T.LineBasicMaterial({ color: 0x544c40 }),
+      ),
+    );
+    this.sectionOutline.visible = true;
+  }
+
+  snapSection(e: MouseEvent | PointerEvent, hit: T.Intersection | null) {
+    if (!this.cutState.active) return null;
+    if (this.sectionTimer) this.updateSection();
+    if (!this.section) return null;
+    const rect = this.el.getBoundingClientRect();
+    const x = e.clientX - rect.left,
+      y = e.clientY - rect.top;
+    const ray = this.ray.ray;
+    const point = new T.Vector3();
+    const candidate = new T.Vector3();
+    const projected = new T.Vector3();
+    let best = 10,
+      kind = "";
+    const check = (p: T.Vector3, label: string) => {
+      projected.copy(p).project(this.camera);
+      if (Math.abs(projected.z) > 1) return;
+      const distance = Math.hypot(
+        ((projected.x + 1) * rect.width) / 2 - x,
+        ((1 - projected.y) * rect.height) / 2 - y,
+      );
+      if (distance >= best) return;
+      best = distance;
+      point.copy(p);
+      kind = label;
+    };
+    if (this.snapEnabled) {
+      for (const corner of this.section.corners)
+        check(corner, "Corte · vértice");
+      if (!kind) {
+        // Reject distant segments before projecting them. The tolerance grows with depth.
+        const radiusFactor =
+          (24 * Math.tan(T.MathUtils.degToRad(this.camera.fov / 2))) /
+          rect.height;
+        for (const { a, b } of this.section.segments) {
+          const distance = ray.distanceSqToSegment(a, b, undefined, candidate);
+          if (
+            distance <
+            (candidate.distanceTo(this.camera.position) * radiusFactor) ** 2
+          )
+            check(candidate, "Corte · aresta");
+        }
+      }
+    }
+    if (kind) {
+      const s = this.screen(point);
+      const obstruction = this.pick({
+        clientX: rect.left + s.x,
+        clientY: rect.top + s.y,
+      });
+      if (
+        !obstruction ||
+        obstruction.point.distanceTo(this.camera.position) + 1e-4 >=
+          point.distanceTo(this.camera.position)
+      )
+        return { point, kind };
+      this.pointerRay(e);
+    }
+    if (this.showFill) {
+      this.ray.setFromCamera(this.pointer, this.camera);
+      this.sectionLayer.updateMatrixWorld(true);
+      const cap = this.ray.intersectObjects(
+        this.sectionLayer.children,
+        false,
+      )[0];
+      if (
+        cap &&
+        (!hit ||
+          cap.point.distanceTo(this.camera.position) <=
+            hit.point.distanceTo(this.camera.position) + 1e-5)
+      )
+        return { point: cap.point, kind: "Corte · face" };
+    }
+    return null;
+  }
+
+  cut(active: boolean, axis: string, percent: number) {
+    const oldPlane = this.clipping.clone();
+    const wasActive = this.cutState.active;
+    this.cutState = { active, axis, percent };
+    if (!active) this.scheduleSection();
+    if (!active) {
+      if (wasActive && this.startKind.startsWith("Corte")) this.cancelMeasure();
+      this.clipping.constant = 1e8;
+      this.cutHelper.visible = false;
+      this.render();
+      return;
+    }
+    const axes = workAxes(this.yaw);
+    let normal =
+      axis === "face" && this.facePlane
+        ? this.facePlane.normal.clone()
+        : (axes[axis as "X" | "Y" | "Z"]?.clone().negate() ?? axes.Z.negate());
+    const projections = boxCorners(this.bounds).map((v) => v.dot(normal));
+    const min = Math.min(...projections),
+      max = Math.max(...projections);
+    let constant =
+      axis === "face" && this.facePlane
+        ? this.facePlane.constant + ((percent - 50) / 100) * (max - min)
+        : -max + (percent / 100) * (max - min);
+    if (this.reverse) {
+      normal.negate();
+      constant = -constant;
+    }
+    this.clipping.normal.copy(normal);
+    this.clipping.constant = constant;
+    this.cutHelper.visible = this.showCutPlane;
+    if (!wasActive || !oldPlane.equals(this.clipping)) {
+      if (this.startKind.startsWith("Corte")) this.cancelMeasure();
+      this.scheduleSection();
+    }
+    this.render();
+  }
+  flipCut() {
+    this.reverse = !this.reverse;
+    this.cut(this.cutState.active, this.cutState.axis, this.cutState.percent);
+  }
+  toggleFloor(f: string) {
+    if (this.hidden.has(f)) this.hidden.delete(f);
+    else this.hidden.add(f);
+    this.model.children.forEach((o) => {
+      o.visible = !this.hidden.has(o.userData.floor);
+    });
+    for (const edge of this.edgeLayer.children)
+      edge.visible = !this.hidden.has(edge.userData.floor);
+    this.scheduleSection();
+    if (this.selected && this.hidden.has(this.selected.floor))
+      this.select(null);
+    this.render();
+  }
+  resolution() {
+    const profile = this.profile;
+    const scale =
+      profile === "high"
+        ? Math.min(Math.max(devicePixelRatio, 1.5), 2)
+        : this.interacting
+          ? renderProfiles[profile].movingScale
+          : renderProfiles[profile].scale;
+    if (this.renderer.getPixelRatio() !== scale)
+      this.renderer.setPixelRatio(scale);
+    this.renderer.setSize(this.el.clientWidth, this.el.clientHeight);
+    this.statsAt = 0;
+    this.render();
+  }
+  setTheme(theme: Theme) {
+    const dark = theme === "dark";
+    this.renderer.setClearColor(dark ? "#1d2424" : "#eef1f1");
+    const colors = this.grid.geometry.getAttribute("color");
+    const axis = new T.Color(dark ? "#687e79" : "#c6d1ca");
+    const lines = new T.Color(dark ? "#445553" : "#d7ded9");
+    const center = (colors.count - 4) / 2;
+    for (let index = 0; index < colors.count; index++) {
+      const color = index >= center && index < center + 4 ? axis : lines;
+      colors.setXYZ(index, color.r, color.g, color.b);
+    }
+    colors.needsUpdate = true;
+    this.render();
+  }
+
+  quality(profile: RenderProfile, refreshMaterials = false) {
+    const wasLow = this.low;
+    this.profile = profile;
+    const low = this.low;
+    this.resolution();
+    if (wasLow === low && !refreshMaterials) return;
+    this.scene.traverse((o) => {
+      if (o instanceof T.HemisphereLight) o.intensity = low ? 0.75 : 1.6;
+      if (o instanceof T.DirectionalLight) o.intensity = low ? 0.65 : 1.8;
+    });
+    this.model.traverse((o) => {
+      if (o instanceof T.Mesh) {
+        const old = o.material as T.Material;
+        const color =
+          (old as T.MeshBasicMaterial).color?.clone() ?? new T.Color(0xffffff);
+        o.material = this.makeMaterial(
+          !!o.geometry.getAttribute("color"),
+          o.userData.opacity ?? 1,
+          color,
+        );
+        old.dispose();
+        this.materials.delete(old);
+      }
+    });
+    this.statsAt = 0;
+    this.render();
+  }
+  zoom(factor: number) {
+    this.camera.position
+      .sub(this.controls.target)
+      .multiplyScalar(factor)
+      .add(this.controls.target);
+    this.controls.update();
+    this.render();
+  }
+  drawOverlay() {
+    const w = this.el.clientWidth,
+      h = this.el.clientHeight;
+    this.overlay.setAttribute("viewBox", `0 0 ${w} ${h}`);
+    let svg = "";
+    const marker = (p: T.Vector3, kind = "Face", live = false) => {
+      const s = this.screen(p);
+      if (!s.visible) return "";
+      const cls = live ? " snap-marker" : "";
+      if (kind === "Vértice" || kind === "Corte · vértice")
+        return `<rect class="measure-point${cls}" x="${s.x - 4}" y="${s.y - 4}" width="8" height="8"/>`;
+      if (kind === "Aresta" || kind === "Corte · aresta")
+        return `<path class="measure-point${cls}" d="M${s.x},${s.y - 5}l5,5 -5,5 -5,-5Z"/>`;
+      return `<circle class="measure-point${cls}" cx="${s.x}" cy="${s.y}" r="3.5"/>`;
+    };
+    const line = (
+      a: T.Vector3,
+      b: T.Vector3,
+      data: Measurement | undefined,
+      live = false,
+    ) => {
+      const p = this.screen(a),
+        q = this.screen(b),
+        mid = this.screen(a.clone().add(b).multiplyScalar(0.5));
+      if (!p.visible && !q.visible) return "";
+      const value = a.distanceTo(b);
+      const projected = data?.projected ?? this.hover?.projected;
+      const label = `${value.toFixed(3)} m${projected ? " *" : ""}`;
+      const padding = label.length * 3.5;
+      const x = Math.max(padding, Math.min(w - padding, mid.x));
+      const y = Math.max(12, Math.min(h - 2, mid.y - 8));
+      return `<g class="dimension ${live ? "live" : ""}" data-measure-id="${data?.id ?? "preview"}"><line x1="${p.x}" y1="${p.y}" x2="${q.x}" y2="${q.y}"/>${marker(a)}${marker(b)}${mid.visible ? `<text class="dimension-value" x="${x}" y="${y}" text-anchor="middle">${esc(label)}<title>${projected ? "Distância projetada" : "Distância medida"}</title></text>` : ""}</g>`;
+    };
+    for (const mark of this.marks) svg += line(mark.start, mark.end, mark.data);
+    if (this.start) {
+      svg += marker(this.start, this.startKind);
+      if (this.hover) {
+        svg += line(this.start, this.hover.point, undefined, true);
+        if (this.hover.projected) {
+          const a = this.screen(this.hover.raw),
+            b = this.screen(this.hover.point);
+          svg += `<line class="projection-guide" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>`;
+        }
+      }
+    }
+    if (this.mode === "measure" && this.hover) {
+      svg += marker(this.hover.point, this.hover.kind, true);
+      this.overlay.dataset.snap = this.hover.projected
+        ? "Projetado"
+        : this.hover.kind;
+      const onSection =
+        this.start &&
+        this.startKind.startsWith("Corte") &&
+        this.constraint === "free";
+      this.hud.textContent =
+        this.hover.kind +
+        (this.hover.projected ? " · projetado" : "") +
+        (onSection ? " · plano do corte" : "");
+    } else {
+      this.overlay.dataset.snap = "";
+      this.hud.textContent = "";
+    }
+    if (this.pivot) {
+      const p = this.screen(this.pivot);
+      if (p.visible)
+        svg += `<g class="orbit-pivot"><circle cx="${p.x}" cy="${p.y}" r="7"/><path d="M${p.x - 11} ${p.y}h22 M${p.x} ${p.y - 11}v22"/></g>`;
+    }
+    this.overlay.innerHTML = svg;
+    this.drawAxes();
+  }
+  drawAxes() {
+    const axes = workAxes(this.yaw);
+    const q = this.camera.quaternion.clone().invert();
+    const colors = { X: "#be746c", Y: "#69976d", Z: "#608eaf" };
+    let s = "";
+    for (const key of ["X", "Y", "Z"] as const) {
+      const d = axes[key].clone().applyQuaternion(q);
+      s += `<line x1="40" y1="37" x2="${40 + d.x * 24}" y2="${37 - d.y * 24}" stroke="${colors[key]}"/><text x="${40 + d.x * 34}" y="${41 - d.y * 34}" fill="${colors[key]}" text-anchor="middle">${key}</text>`;
+    }
+    this.axisHud.innerHTML = `<svg viewBox="0 0 80 78">${s}</svg><span>Trabalho ${this.yaw.toFixed(1)}°</span>`;
+  }
+  async screenshot() {
+    this.renderer.render(this.scene, this.camera);
+    this.drawOverlay();
+    const canvas = document.createElement("canvas");
+    canvas.width = this.el.clientWidth;
+    canvas.height = this.el.clientHeight;
+    const ctx = canvas.getContext("2d")!;
+    ctx.drawImage(this.renderer.domElement, 0, 0, canvas.width, canvas.height);
+    const xml = new XMLSerializer().serializeToString(this.overlay),
+      url = URL.createObjectURL(
+        new Blob(
+          [
+            `<svg xmlns="http://www.w3.org/2000/svg" width="${canvas.width}" height="${canvas.height}"><style>.dimension line{stroke:#148c68;stroke-width:1.5}.measure-point{fill:white;stroke:#148c68;stroke-width:1.5}.dimension-value{font:600 11px sans-serif;fill:#146847;stroke:white;stroke-width:2.5;paint-order:stroke fill}.projection-guide{stroke:#d68a40;stroke-dasharray:4 4}.work-plane{fill:#148c6810;stroke:#148c68}</style>${xml.replace(/^<svg[^>]*>/, "").replace(/<\/svg>$/, "")}</svg>`,
+          ],
+          { type: "image/svg+xml" },
+        ),
+      );
+    try {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      ctx.drawImage(image, 0, 0);
+      return canvas.toDataURL("image/png");
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  dispose() {
+    this.disposed = true;
+    cancelAnimationFrame(this.frame);
+    clearTimeout(this.timer);
+    this.resize.disconnect();
+    this.controls.dispose();
+    this.clear();
+    this.disposeGroup(this.selection);
+    this.grid.geometry.dispose();
+    (this.grid.material as T.Material).dispose();
+    this.cutHelper.dispose();
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+    this.overlay.remove();
+    this.hud.remove();
+    this.axisHud.remove();
+  }
+}

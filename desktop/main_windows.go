@@ -1,0 +1,67 @@
+package main
+
+import (
+	"errors"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"time"
+	"unsafe"
+
+	webview "github.com/jchv/go-webview2"
+	"github.com/jchv/go-webview2/webviewloader"
+	"golang.org/x/sys/windows"
+)
+
+const address = "127.0.0.1:32150"
+
+func main() {
+	runtime.LockOSThread()
+	if err := run(); err != nil {
+		message, _ := windows.UTF16PtrFromString(err.Error())
+		title, _ := windows.UTF16PtrFromString("IFC Flow")
+		messageBox := windows.NewLazySystemDLL("user32.dll").NewProc("MessageBoxW")
+		messageBox.Call(0, uintptr(unsafe.Pointer(message)), uintptr(unsafe.Pointer(title)), 0x10)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	version, err := webviewloader.GetInstalledVersion()
+	if err != nil || version == "" {
+		return errors.New("Instale o Microsoft Edge WebView2 Runtime e abra o IFC Flow novamente. O instalador está em https://aka.ms/webview2.")
+	}
+
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return errors.New("Não foi possível acessar a pasta de dados do IFC Flow.")
+	}
+	listener, err := net.Listen("tcp4", address)
+	if err != nil {
+		return errors.New("O IFC Flow não conseguiu reservar a porta local 32150. Feche outra instância do aplicativo, se houver, e tente novamente.")
+	}
+	server := &http.Server{
+		Handler:           appHandler(address),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	defer server.Close()
+	go server.Serve(listener)
+
+	window := webview.NewWithOptions(webview.WebViewOptions{
+		DataPath:  filepath.Join(cache, "IFC Flow", "WebView2"),
+		AutoFocus: true,
+		WindowOptions: webview.WindowOptions{
+			Title: "IFC Flow", Width: 1200, Height: 780, IconId: 2,
+		},
+	})
+	if window == nil {
+		return errors.New("Não foi possível iniciar a janela do IFC Flow. Confira a instalação do WebView2.")
+	}
+	defer window.Destroy()
+	window.SetSize(820, 620, webview.HintMin)
+	window.Navigate("http://" + address + "/")
+	window.Run()
+	return nil
+}

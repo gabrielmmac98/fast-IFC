@@ -1,0 +1,30 @@
+{
+  "name": "ifc-flow",
+  "version": "2.2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 3000",
+    "build": "tsc -b && vite build",
+    "test": "node scripts/generate-stress-fixture.mjs && playwright test",
+    "package:local": "npm run build && node scripts/package-local.mjs",
+    "test:local": "npm run package:local && node scripts/check-local.mjs",
+    "package:windows": "npm run build && node scripts/package-windows.mjs"
+  },
+  "dependencies": {
+    "@types/react": "latest",
+    "@types/react-dom": "latest",
+    "@types/three": "latest",
+    "@vitejs/plugin-react": "latest",
+    "lucide-react": "latest",
+    "react": "latest",
+    "react-dom": "latest",
+    "three": "latest",
+    "three-mesh-bvh": "^0.10.1",
+    "typescript": "latest",
+    "vite": "latest",
+    "web-ifc": "latest"
+  },
+  "devDependencies": {
+    "@playwright/test": "latest"
+  }
+}

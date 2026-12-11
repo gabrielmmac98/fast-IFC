@@ -1,0 +1,67 @@
+# IFC Flow 2.2
+
+Visualizador IFC em português com importação local, cortes orientados por faces e cotas com snap. React, Three.js, three-mesh-bvh e web-ifc (WebAssembly).
+
+## Executar
+
+```sh
+npm install
+npm run dev
+```
+
+Porta 3000. `npm run build` gera `dist/`, que deve ser servido por HTTP junto com `web-ifc.wasm`. O leitor não funciona abrindo `index.html` diretamente.
+
+## Aplicativo Windows
+
+Abra `IFC-Flow-Windows-x64.exe` no Windows 10/11 de 64 bits. O executável é portátil e inclui o visualizador e o leitor IFC. Usa o Microsoft Edge WebView2 Runtime em uma janela própria e funciona offline com o runtime instalado. Se precisar instalar o runtime, use o [instalador oficial da Microsoft](https://aka.ms/webview2). O executável não tem assinatura Authenticode.
+
+Para compilar, instale Node.js 22.12+ e Go 1.25+, depois execute `npm ci` e `npm run package:windows`. O pacote é gerado em `delivery/IFC-Flow-Windows-x64.exe`. O comando aceita compilação cruzada no Linux. O visualizador embutido é servido em `127.0.0.1:32150` somente enquanto a janela está aberta, para o worker IFC e o WebAssembly compartilharem a origem. O perfil do WebView2 fica na pasta local de cache do usuário.
+
+## Versão local
+
+`npm run package:local` prepara `delivery/IFC-Flow-Local-v2.2/`. Requer Node.js 22+ no computador do usuário, mas não requer instalar dependências, internet nem login. Extraia para uma pasta nova, feche o terminal da versão anterior e execute `Iniciar-Windows.bat`. No macOS/Linux, execute `node iniciar.mjs` na pasta extraída.
+
+O servidor usa somente módulos internos do Node.js e escuta em `127.0.0.1`. Abre o navegador automaticamente na porta 3210, ou numa porta livre até 3220. Mantenha o terminal aberto durante o uso; feche-o para encerrar. O pacote remove fontes externas e inclui as licenças das bibliotecas.
+
+## Navegação e precisão
+
+- Botão esquerdo + arrastar: orbitar. Botão do meio pressionado + arrastar: pan. Roda: zoom.
+- Duplo clique esquerdo num elemento: pivô no centro de sua caixa envolvente, mantendo a posição da câmera. O marcador dourado indica o pivô. F reenquadra o modelo.
+- M ativa medição. Clique inicial e final geram cotas diretamente na tela, com o comprimento. O painel de medições exibe ΔX, ΔY e ΔZ.
+- Snap a vértices e arestas/vincos próximos da face atingida, com tolerância de 10 pixels. Diagonais coplanares internas são excluídas. Marcadores mantêm tamanho em pixels durante o zoom.
+- Restrições: livre 3D, ortogonal automático, eixo X/Y/Z, plano horizontal XY ou plano da primeira face. Shift aplica eixo dominante automaticamente.
+- X e Y são horizontais no referencial de trabalho; Z é vertical. Restrições projetam o ponto final, e a cota/CSV identificam a projeção. Um asterisco na cota sinaliza projeções.
+- Desfazer ponto/última cota, excluir individualmente, limpar e exportar CSV com deltas, restrição e ângulo. A exportação PNG inclui as cotas. Não há salvamento automático de sessão.
+- V: seleção, C: corte, Esc: sair da ferramenta. Arrastar continua orbitando durante ferramentas de precisão e não confirma um ponto.
+
+## Alinhamento e cortes
+
+Na aba Cortes, informe um ângulo e aplique, ou use **Alinhar pela parede** e clique numa face vertical. A câmera frontal, vistas e eixos de medida/corte passam a usar esse referencial. O IFC e seu norte geográfico permanecem intactos. As cotas anteriores preservam seu referencial de criação.
+
+**Criar corte pela face** define um plano paralelo à face clicada, incluindo faces inclinadas. A posição 50% passa pelo ponto escolhido; há ajuste contínuo, inversão do lado e visualização do plano. Eixos X/Y/Z usam o alinhamento de trabalho. Seleção e snap respeitam a geometria remanescente. Há um plano de corte ativo. **Preencher o corte** cobre contornos fechados e preserva vazios. **Bordas dos elementos**, em Configurações de exibição, mostra vincos, contornos e arestas do corte. As opções são independentes.
+
+## Desempenho e estabilidade visual
+
+O worker reutiliza geometrias de origem, agrupa por pavimento/opacidade em blocos de até 160 mil vértices e constrói uma BVH para seleção. Índices indiretos preservam a identidade dos triângulos e elementos. A interface recebe blocos prontos com buffers transferidos; os metadados são indexados sem filtrar todos os elementos a cada renderização da árvore.
+
+Cores de 8 bits e normais normalizadas de 16 bits reduzem o tamanho dos buffers. Coordenadas são recentralizadas antes da conversão para Float32. São tratados os índices de transformações espelhadas. A câmera ajusta seus planos próximo/distante e usa profundidade logarítmica. A grade fica abaixo da base calculada do modelo. Isso reduz problemas comuns de precisão e de grade atravessando a edificação, mas não corrige automaticamente superfícies sobrepostas ou inconsistências do IFC.
+
+**Econômico** usa resolução de 75% em repouso e 50% durante a navegação. **Equilibrado** usa 100% e 75%, respectivamente. Ambos usam materiais Lambert opacos. **Alta qualidade** usa iluminação Standard, transparência e 150–200% de resolução. Todos desenham sob demanda. A seleção de perfil fica no topo da vista. O tema claro/escuro e o perfil são lembrados entre sessões. As configurações mostram chamadas de desenho, triângulos, resolução e tempo de CPU dos últimos quadros.
+
+O agrupamento reduz chamadas de desenho, não a quantidade de triângulos. Modelos muito complexos ainda podem exigir bastante memória e ser lentos em renderização por software. Requer WebGL; GPU dedicada não é necessária. Não foi medido em hardware real do usuário.
+
+## Limites e compatibilidade
+
+IFC 2x3 e IFC 4 via web-ifc. A compatibilidade com Archicad, Revit e AltoQi Eberick precisa ser validada com arquivos representativos desses exportadores. IFCZIP e IFCXML não são aceitos. O painel exibe identificação e dimensões de caixa envolvente, não todos os conjuntos de propriedades IFC.
+
+Snaps usam a triangulação importada. Pontos e arestas gerados pelo corte continuam disponíveis com o preenchimento desligado. Uma medição livre iniciada na seção usa o plano do corte. Faces abertas ou contornos ambíguos podem ficar sem preenchimento. Uma cota restrita pode terminar num ponto projetado fora da superfície, identificado na interface e CSV. Confira medidas críticas no projeto original.
+
+Sem telemetria ou upload de modelos. A versão de desenvolvimento usa Google Fonts; o pacote local usa fontes do sistema e funciona offline.
+
+## Verificação
+
+`npm test` gera um IFC sintético com 15.360 peças em 40 pavimentos e uma parede girada 17°, depois executa Playwright em Chromium com SwiftShader. A configuração usa `/usr/bin/chromium`; ajuste para outra instalação.
+
+Os testes cobrem importação IFC2x3/IFC4, conversão de milímetros, arquivo inválido, navegação, pivô, visibilidade, snap de vértice/aresta e exclusão de diagonais, projeções em referencial girado, cotas na tela, exportação PNG, corte por face inclinada, alinhamento, diferença de resolução e agrupamento em menos de 100 chamadas de desenho. O teste sintético resultou em 40 grupos e 41 chamadas, sem seleção nem plano ativo; isso não constitui um benchmark de desempenho de um prédio real.
+
+`npm run test:local` recompila o pacote e verifica importação, cotas e corte no servidor local com requisições externas bloqueadas. As amostras não foram exportadas pelos três softwares comerciais; o IFC mostrado pelo usuário não está disponível neste workspace.
