@@ -1,3 +1,4 @@
+import { alignCorrespondingPoints } from "./point-alignment";
 import { downloadWork, projectName, saveWorkAs } from "./save-work";
 import { NorthReport } from "./NorthReport";
 import { chooseNorthReference, compareNorth, normalizeAngle } from "./north";
@@ -133,6 +134,11 @@ export default function App() {
   const [alignNorth, setAlignNorth] = useState(
     () => localStorage.getItem("ifc-flow.align-north") === "true",
   );
+  const [pointAlignment, setPointAlignment] = useState<{
+    sourceId: string;
+    referenceId: string;
+    points: Vec3[];
+  } | null>(null);
   const [northReport, setNorthReport] = useState(false);
   const [saving, setSaving] = useState(false);
   const [pendingAction, setPendingAction] = useState<WorkAction | null>(null);
@@ -215,6 +221,7 @@ export default function App() {
       if (e.key === "Escape") {
         setMode("select");
         setPicking(null);
+        setPointAlignment(null);
         viewer.current?.cancelMeasure();
         setHelp(false);
         setNorthReport(false);
@@ -239,11 +246,13 @@ export default function App() {
   const activeModel = models.find((model) => model.id === activeId);
   const northReference =
     models.find((model) => model.id === referenceId) ??
-    chooseNorthReference(models);
+    chooseNorthReference(models) ??
+    models[0];
   useEffect(() => {
     localStorage.setItem("ifc-flow.align-north", String(alignNorth));
   }, [alignNorth]);
   const chooseModel = (id: string) => {
+    setPointAlignment(null);
     setActiveId(id);
     setTab("models");
     setMode("select");
@@ -263,7 +272,56 @@ export default function App() {
     const v = viewer.current;
     if (!v) return;
     v.activeModelId = activeId;
+    v.anchorModelId = pointAlignment
+      ? pointAlignment.points.length < 2
+        ? pointAlignment.sourceId
+        : pointAlignment.referenceId
+      : null;
     v.onAnchorPick = (id, point) => {
+      if (pointAlignment) {
+        const step = pointAlignment.points.length;
+        const expected =
+          step < 2 ? pointAlignment.sourceId : pointAlignment.referenceId;
+        if (id !== expected) {
+          setToast("Clique no IFC indicado na instrução da vista.");
+          return;
+        }
+        const points = [...pointAlignment.points, point];
+        if (
+          (step === 1 || step === 3) &&
+          Math.hypot(
+            point[0] - points[step - 1][0],
+            point[2] - points[step - 1][2],
+          ) < 0.001
+        ) {
+          setToast("Escolha um ponto diferente no plano horizontal.");
+          return;
+        }
+        if (points.length < 4) {
+          setPointAlignment({ ...pointAlignment, points });
+          if (points.length === 2) v.focusModel(pointAlignment.referenceId);
+          return;
+        }
+        const source = models.find(
+          (model) => model.id === pointAlignment.sourceId,
+        );
+        if (!source) return;
+        const result = alignCorrespondingPoints(
+          source.pose,
+          [points[0], points[1]],
+          [points[2], points[3]],
+        );
+        applyPose(source.id, result.pose);
+        setActiveId(source.id);
+        setPicking(null);
+        setPointAlignment(null);
+        setMode("select");
+        v.fit();
+        setToast(
+          `Alinhamento aplicado de ${result.correction.toFixed(2)}°. Diferença entre comprimentos horizontais: ${result.difference.toFixed(3)} m.`,
+        );
+        return;
+      }
       if (!activeModel || !picking) return;
       if (picking !== "target" && id !== activeModel.id) {
         setToast("Clique em um ponto do modelo selecionado.");
@@ -543,6 +601,7 @@ export default function App() {
           (reset ? next[0].id : (activeId ?? next[0].id)),
       );
       setPicking(null);
+      setPointAlignment(null);
       const macro = project?.settings.tab === "models";
       if (macro && savedId && next.some((model) => model.id === savedId))
         v.highlightModel(savedId);
@@ -663,7 +722,9 @@ export default function App() {
     setNorthApplied({});
     setNorthReport(false);
     setPendingAction(null);
+    setPointAlignment(null);
     setPicking(null);
+    setPointAlignment(null);
     setMode("select");
     setTab("properties");
     setView("iso");
@@ -748,6 +809,7 @@ export default function App() {
       .filter((g) => g.categories.length);
   }, [groups, search]);
   const chooseMode = (m: string) => {
+    setPointAlignment(null);
     setMode(m);
     setPicking(null);
     if (m === "select") {
@@ -1499,6 +1561,22 @@ export default function App() {
             <i />
             Roda para zoom
           </div>
+          {pointAlignment && (
+            <div className="mode-hint alignment-hint">
+              {pointAlignment.points.length < 2
+                ? `IFC a mover: clique no ponto ${pointAlignment.points.length + 1} (A, depois B).`
+                : `IFC de referência: clique no ponto correspondente ${pointAlignment.points.length - 1} (A, depois B).`}
+              <button
+                aria-label="Cancelar alinhamento por pontos"
+                onClick={() => {
+                  setPointAlignment(null);
+                  setMode("select");
+                }}
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
           {picking && mode === "anchor" && (
             <div className="mode-hint alignment-hint">
               <MousePointer2 size={14} />
@@ -1997,7 +2075,7 @@ export default function App() {
             <Keyboard size={14} />
             Atalhos
           </span>
-          <b>v2.4.1</b>
+          <b>v2.4.2</b>
         </div>
       </footer>
       {toast && (
@@ -2121,6 +2199,14 @@ export default function App() {
             setNorthApplied({});
           }}
           onAlign={alignLoaded}
+          onPoints={(sourceId, referenceId) => {
+            setNorthReport(false);
+            setPicking(null);
+            setPointAlignment({ sourceId, referenceId, points: [] });
+            setActiveId(sourceId);
+            setMode("anchor");
+            viewer.current?.focusModel(sourceId);
+          }}
           onClose={() => setNorthReport(false)}
         />
       )}

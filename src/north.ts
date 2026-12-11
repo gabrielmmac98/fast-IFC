@@ -17,9 +17,9 @@ function trueDirection(model: SceneModel) {
 
 export function northLabel(model: SceneModel) {
   if (model.manualNorth != null)
-    return `Direção indicada · ${degrees(model.manualNorth)}`;
+    return `Direção indicada · ${degrees(signedAngle(model.manualNorth - 180))}`;
   if (model.north.trueNorth != null)
-    return `TrueNorth · ${degrees(normalizeAngle(model.north.trueNorth))}`;
+    return `TrueNorth em relação ao +Y do IFC · ${degrees(signedAngle(model.north.trueNorth - 180))}`;
   if (model.north.gridNorth)
     return `Norte da grade · EPSG:${model.north.gridNorth.epsg}`;
   return model.north.issue || "Norte não informado no IFC";

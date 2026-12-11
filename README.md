@@ -1,4 +1,4 @@
-# IFC Flow 2.4.1
+# IFC Flow 2.4.2
 
 Visualizador IFC em português com importação local, cortes orientados por faces e cotas com snap. React, Three.js, three-mesh-bvh e web-ifc (WebAssembly).
 
@@ -13,13 +13,13 @@ Porta 3000. `npm run build` gera `dist/`, que deve ser servido por HTTP junto co
 
 ## Aplicativo Windows
 
-Abra `IFC-Flow-2.4.1-Windows-x64.exe` no Windows 10/11 de 64 bits. O executável é portátil e inclui o visualizador e o leitor IFC. Usa o Microsoft Edge WebView2 Runtime em uma janela própria e funciona offline com o runtime instalado. Se precisar instalar o runtime, use o [instalador oficial da Microsoft](https://aka.ms/webview2). O executável não tem assinatura Authenticode.
+Abra `IFC-Flow-2.4.2-Windows-x64.exe` no Windows 10/11 de 64 bits. O executável é portátil e inclui o visualizador e o leitor IFC. Usa o Microsoft Edge WebView2 Runtime em uma janela própria e funciona offline com o runtime instalado. Se precisar instalar o runtime, use o [instalador oficial da Microsoft](https://aka.ms/webview2). O executável não tem assinatura Authenticode.
 
-Para compilar, instale Node.js 22.12+ e Go 1.25+, depois execute `npm ci` e `npm run package:windows`. O pacote é gerado em `delivery/IFC-Flow-2.4.1-Windows-x64.exe`. O comando aceita compilação cruzada no Linux. O visualizador embutido é servido em `127.0.0.1:32150` somente enquanto a janela está aberta, para o worker IFC e o WebAssembly compartilharem a origem. O perfil do WebView2 fica na pasta local de cache do usuário.
+Para compilar, instale Node.js 22.12+ e Go 1.25+, depois execute `npm ci` e `npm run package:windows`. O pacote é gerado em `delivery/IFC-Flow-2.4.2-Windows-x64.exe`. O comando aceita compilação cruzada no Linux. O visualizador embutido é servido em `127.0.0.1:32150` somente enquanto a janela está aberta, para o worker IFC e o WebAssembly compartilharem a origem. O perfil do WebView2 fica na pasta local de cache do usuário.
 
 ## Versão local
 
-`npm run package:local` prepara `delivery/IFC-Flow-Local-v2.4.1/`. Requer Node.js 22+ no computador do usuário, mas não requer instalar dependências, internet nem login. Extraia para uma pasta nova, feche o terminal da versão anterior e execute `Iniciar-Windows.bat`. No macOS/Linux, execute `node iniciar.mjs` na pasta extraída.
+`npm run package:local` prepara `delivery/IFC-Flow-Local-v2.4.2/`. Requer Node.js 22+ no computador do usuário, mas não requer instalar dependências, internet nem login. Extraia para uma pasta nova, feche o terminal da versão anterior e execute `Iniciar-Windows.bat`. No macOS/Linux, execute `node iniciar.mjs` na pasta extraída.
 
 O servidor usa somente módulos internos do Node.js e escuta em `127.0.0.1`. Abre o navegador automaticamente na porta 3210, ou numa porta livre até 3220. Mantenha o terminal aberto durante o uso; feche-o para encerrar. O pacote remove fontes externas e inclui as licenças das bibliotecas.
 
@@ -28,6 +28,10 @@ O servidor usa somente módulos internos do Node.js e escuta em `127.0.0.1`. Abr
 O aplicativo inicia com a cena vazia. **Importar IFCs** aceita vários arquivos e acrescenta modelos à cena. Em **Opções de importação**, mantenha coordenadas relativas para modelos da mesma base ou sobreponha as origens locais.
 
 **Alinhar pelo norte do IFC** prioriza TrueNorth e considera a orientação do sistema de coordenadas do contexto. Se necessário, usa o norte de grade de MapConversion quando ambos os IFCs declaram o mesmo EPSG. A janela **Revisar nortes** mostra a referência, a origem de cada direção, os ajustes aplicados e os IFCs que precisam de conferência. Também permite escolher a referência e alinhar os IFCs já abertos. O visualizador ajusta a orientação e preserva a posição das âncoras. Para metadados ausentes ou incorretos, use **Indicar norte** na aba Modelos e clique em dois pontos na direção desejada. Esse ajuste fica no trabalho salvo.
+
+Quando faltar uma referência compatível, **Alinhar por pontos correspondentes** fica disponível na revisão. Escolha um IFC de referência, clique em A e B no IFC a mover e depois nos mesmos pontos A e B no IFC de referência. O ajuste gira no plano horizontal e leva A até A, inclusive na altura. O modelo mantém sua escala. O aviso final informa a diferença entre os comprimentos horizontais escolhidos. A pose resultante é armazenada no trabalho salvo.
+
+O relatório apresenta a direção TrueNorth em relação ao +Y do IFC, a rotação atual do modelo na cena e a correção de alinhamento separadamente. Sem metadados compatíveis, o botão de alinhamento por norte explica a indisponibilidade. O alinhamento por pontos permanece disponível.
 
 A árvore à esquerda ativa a edificação inteira. Na vista 3D, o clique seleciona um elemento visível do IFC ativo. Troque de IFC na árvore. Cotas e cortes continuam operando sobre a cena. Na aba **Modelos**, ajuste a posição da âncora e a rotação em torno do eixo vertical. **Definir âncora** escolhe um ponto sem deslocar o modelo e **Mover até ponto** desloca a âncora até outro ponto. **Enquadrar IFC** traz o modelo ativo para a vista.
 

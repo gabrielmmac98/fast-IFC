@@ -84,6 +84,7 @@ export class Viewer {
   cutHelper: T.PlaneHelper;
   onView: (view: string) => void = () => {};
   activeModelId: string | null = null;
+  anchorModelId: string | null = null;
   onAnchorPick: (id: string | undefined, point: Vec3) => void = () => {};
   modelPoses = new Map<string, ModelPose>();
   nextIdOffset = 0;
@@ -779,7 +780,13 @@ export class Viewer {
   }
   pick(e: { clientX: number; clientY: number }) {
     if (!this.pointerRay(e)) return null;
-    const visible = this.model.children.filter((o) => o.visible);
+    const visible = this.model.children.filter(
+      (o) =>
+        o.visible &&
+        (this.mode !== "anchor" ||
+          !this.anchorModelId ||
+          o.userData.modelId === this.anchorModelId),
+    );
     const hits = this.ray.intersectObjects(visible, false);
     return (
       hits.find(

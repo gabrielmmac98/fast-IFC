@@ -9,6 +9,7 @@ export function NorthReport({
   onReference,
   onAlign,
   onClose,
+  onPoints,
 }: {
   models: SceneModel[];
   reference?: SceneModel;
@@ -16,6 +17,7 @@ export function NorthReport({
   onReference: (id: string) => void;
   onAlign: () => void;
   onClose: () => void;
+  onPoints: (sourceId: string, referenceId: string) => void;
 }) {
   const canAlign =
     reference &&
@@ -51,31 +53,25 @@ export function NorthReport({
           <Compass size={18} /> Alinhamento dos nortes
         </h2>
         <p>
-          Confira a referência de cada IFC e a rotação em torno da âncora. A
-          posição da âncora fica fixa.
+          A direção de norte do arquivo e a rotação aplicada ao modelo aparecem
+          separadamente. A orientação das paredes pode diferir do norte
+          declarado.
         </p>
         <label>
           Modelo de referência
           <select
             autoFocus
-            value={reference?.id ?? ""}
+            value={reference?.id ?? models[0]?.id ?? ""}
             onChange={(e) => onReference(e.target.value)}
           >
             <option value="" disabled>
               Nenhum norte disponível
             </option>
-            {models
-              .filter(
-                (model) =>
-                  model.manualNorth != null ||
-                  model.north.trueNorth != null ||
-                  model.north.gridNorth,
-              )
-              .map((model) => (
-                <option key={model.id} value={model.id}>
-                  {model.file.name}
-                </option>
-              ))}
+            {models.map((model) => (
+              <option key={model.id} value={model.id}>
+                {model.file.name}
+              </option>
+            ))}
           </select>
         </label>
         <ul className="north-results">
@@ -86,6 +82,9 @@ export function NorthReport({
                 <strong>{model.file.name}</strong>
                 <span>{northLabel(model)}</span>
                 <span>
+                  Rotação do modelo na cena · {degrees(model.pose.angle)}
+                </span>
+                <span>
                   {reference?.id === model.id
                     ? "Modelo de referência"
                     : comparison
@@ -94,6 +93,15 @@ export function NorthReport({
                         : `Ajuste disponível de ${degrees(comparison.correction)} · ${comparison.source}`
                       : "Sem referência de norte compatível para alinhar"}
                 </span>
+                {model.id !== reference?.id && reference && (
+                  <button
+                    className="button light"
+                    disabled={!model.pose.visible || !reference.pose.visible}
+                    onClick={() => onPoints(model.id, reference.id)}
+                  >
+                    Alinhar por pontos correspondentes
+                  </button>
+                )}
                 {model.id in applied && (
                   <b>Rotação aplicada de {degrees(applied[model.id])}</b>
                 )}
@@ -106,6 +114,18 @@ export function NorthReport({
           <strong>Indicar norte</strong> na aba Modelos e clique em dois pontos
           que definam a direção.
         </p>
+        {!canAlign && (
+          <p role="status">
+            {models.some(
+              (model) =>
+                reference &&
+                model.id !== reference.id &&
+                !compareNorth(reference, model),
+            )
+              ? "O alinhamento por norte está indisponível para os IFCs sem metadados compatíveis. Use pontos correspondentes para ajustar posição e rotação."
+              : "Os modelos com norte compatível já estão alinhados."}
+          </p>
+        )}
         <div className="north-actions">
           <button className="button light" onClick={onClose}>
             Fechar revisão
