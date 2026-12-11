@@ -1,5 +1,5 @@
 import { cp, mkdir, readFile, writeFile, rm, readdir } from "node:fs/promises";
-const destination = new URL("../delivery/Fast-IFC-Local-v2.5.1/", import.meta.url);
+const destination = new URL("../delivery/Fast-IFC-Local-v2.5.2/", import.meta.url);
 await mkdir(destination, { recursive: true });
 await rm(new URL("app/", destination), { recursive: true, force: true });
 await cp(new URL("../dist/", import.meta.url), new URL("app/", destination), {
@@ -28,7 +28,7 @@ await writeFile(
 );
 await writeFile(
   new URL("LEIA-ME.txt", destination),
-  `FAST IFC 2.5.1 - VERSAO LOCAL
+  `FAST IFC 2.5.2 - VERSAO LOCAL
 
 REQUISITO
 Node.js 22 ou mais recente (LTS recomendado): https://nodejs.org
@@ -123,4 +123,4 @@ for (const name of [
       await cp(new URL(file, directory), new URL(name + "-" + file, notices));
   }
 }
-console.log("Pacote preparado em delivery/Fast-IFC-Local-v2.5.1");
+console.log("Pacote preparado em delivery/Fast-IFC-Local-v2.5.2");

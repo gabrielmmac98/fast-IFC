@@ -55,6 +55,7 @@ type Snap = {
   resolved: string;
   projected: boolean;
   item: Item | null;
+  modelId?: string;
 };
 type Mark = { data: Measurement; start: T.Vector3; end: T.Vector3 };
 const esc = (s: string) =>
@@ -86,6 +87,9 @@ export class Viewer {
   onView: (view: string) => void = () => {};
   activeModelId: string | null = null;
   anchorModelId: string | null = null;
+  anchorPreviewFrom: Vec3 | null = null;
+  anchorAction = "Ponto";
+  anchorSection: { modelId: string; base: Section; section: Section; layer: T.Group } | null = null;
   onAlignmentFace: (face: AlignmentFace) => void = () => {};
   onAnchorPick: (id: string | undefined, point: Vec3) => void = () => {};
   modelPoses = new Map<string, ModelPose>();
@@ -169,7 +173,10 @@ export class Viewer {
     );
     this.controls.enableDamping = false;
     this.controls.maxPolarAngle = Math.PI * 0.98;
-    this.controls.addEventListener("change", this.render);
+    this.controls.addEventListener("change", () => {
+      this.hover = null;
+      this.render();
+    });
     this.controls.addEventListener("start", () => {
       this.interacting = true;
       this.resolution();
@@ -218,6 +225,8 @@ export class Viewer {
     this.resize.observe(el);
     this.renderer.domElement.addEventListener("pointerdown", (e) => {
       this.down = { x: e.clientX, y: e.clientY };
+      this.hover = null;
+      this.render();
     });
     this.renderer.domElement.addEventListener("click", this.click);
     this.renderer.domElement.addEventListener("pointermove", this.move);
@@ -249,7 +258,7 @@ export class Viewer {
     }
     this.controls.mouseButtons.LEFT =
       value === "pan" ? T.MOUSE.PAN : T.MOUSE.ROTATE;
-    this.hud.style.display = value === "measure" ? "block" : "none";
+    this.hud.style.display = ["measure", "anchor"].includes(value) ? "block" : "none";
     this.render();
   }
   render = () => {
@@ -630,6 +639,7 @@ export class Viewer {
     clearTimeout(this.sectionTimer);
     this.sectionTimer = 0;
     this.section = null;
+    this.clearAnchorSection();
     this.disposeGroup(this.sectionLayer);
     this.disposeGroup(this.sectionOutline);
     this.disposeGroup(this.edgeLayer);
@@ -955,6 +965,7 @@ export class Viewer {
       resolved: projected.resolved,
       projected: projected.projected,
       item,
+      modelId: sectionSnap?.modelId ?? item?.modelId ?? hit?.object.userData.modelId,
     };
   }
   measureConstraint(shift: boolean): Constraint {
@@ -966,9 +977,9 @@ export class Viewer {
 
   move = (e: PointerEvent) => {
     if (
-      this.mode !== "measure" ||
+      !["measure", "anchor"].includes(this.mode) ||
       e.buttons ||
-      performance.now() - this.lastPointer < 35
+      (this.mode === "measure" && performance.now() - this.lastPointer < 35)
     )
       return;
     this.lastPointer = performance.now();
@@ -1033,6 +1044,13 @@ export class Viewer {
       this.render();
       return;
     }
+    if (this.mode === "anchor") {
+      const snap = this.snap(e);
+      this.hover = snap;
+      if (snap) this.onAnchorPick(snap.modelId, snap.point.toArray());
+      this.render();
+      return;
+    }
     const hit = this.pick(e);
     if (!hit) return;
     if (this.mode === "align-model-faces") {
@@ -1081,10 +1099,7 @@ export class Viewer {
       this.onFaceCut();
       return;
     }
-    const modelId = hit.object.userData.modelId;
-    if (this.mode === "anchor") {
-      this.onAnchorPick(modelId, (this.snap(e)?.point ?? hit.point).toArray());
-    } else if (this.mode === "select") {
+    if (this.mode === "select") {
       if (this.isActiveModel(hit)) this.select(this.getItem(hit));
       else
         this.onInfo(
@@ -1208,9 +1223,11 @@ export class Viewer {
   }
 
   scheduleSection() {
+    this.hover = null;
     clearTimeout(this.sectionTimer);
     this.sectionTimer = 0;
     this.section = null;
+    this.clearAnchorSection();
     this.disposeGroup(this.sectionLayer);
     this.disposeGroup(this.sectionOutline);
     if (!this.cutState.active) return;
@@ -1223,6 +1240,7 @@ export class Viewer {
     this.disposeGroup(this.sectionLayer);
     this.disposeGroup(this.sectionOutline);
     this.model.updateMatrixWorld(true);
+    this.clearAnchorSection();
     this.section = buildSection(this.model.children, this.clipping);
     for (const { color, fill } of this.section.fills) {
       if (!fill.length) continue;
@@ -1265,10 +1283,33 @@ export class Viewer {
     this.sectionOutline.visible = true;
   }
 
+  clearAnchorSection() {
+    if (this.anchorSection) this.disposeGroup(this.anchorSection.layer);
+    this.anchorSection = null;
+  }
+
   snapSection(e: MouseEvent | PointerEvent, hit: T.Intersection | null) {
     if (!this.cutState.active) return null;
     if (this.sectionTimer) this.updateSection();
     if (!this.section) return null;
+    let section = this.section, layer = this.sectionLayer;
+    const modelId = this.mode === "anchor" ? this.anchorModelId ?? undefined : undefined;
+    if (modelId) {
+      if (this.anchorSection?.modelId !== modelId || this.anchorSection.base !== this.section) {
+        this.clearAnchorSection();
+        const data = buildSection(this.model.children.filter((mesh) => mesh.userData.modelId === modelId), this.clipping);
+        const scopedLayer = new T.Group();
+        if (data.fill.length) {
+          scopedLayer.add(new T.Mesh(
+            new T.BufferGeometry().setAttribute("position", new T.Float32BufferAttribute(data.fill, 3)),
+            new T.MeshBasicMaterial({ side: T.DoubleSide }),
+          ));
+        }
+        this.anchorSection = { modelId, base: this.section, section: data, layer: scopedLayer };
+      }
+      section = this.anchorSection!.section;
+      layer = this.anchorSection!.layer;
+    }
     const rect = this.el.getBoundingClientRect();
     const x = e.clientX - rect.left,
       y = e.clientY - rect.top;
@@ -1291,14 +1332,14 @@ export class Viewer {
       kind = label;
     };
     if (this.snapEnabled) {
-      for (const corner of this.section.corners)
+      for (const corner of section.corners)
         check(corner, "Corte · vértice");
       if (!kind) {
         // Reject distant segments before projecting them. The tolerance grows with depth.
         const radiusFactor =
           (24 * Math.tan(T.MathUtils.degToRad(this.camera.fov / 2))) /
           rect.height;
-        for (const { a, b } of this.section.segments) {
+        for (const { a, b } of section.segments) {
           const distance = ray.distanceSqToSegment(a, b, undefined, candidate);
           if (
             distance <
@@ -1319,14 +1360,14 @@ export class Viewer {
         obstruction.point.distanceTo(this.camera.position) + 1e-4 >=
           point.distanceTo(this.camera.position)
       )
-        return { point, kind };
+        return { point, kind, modelId };
       this.pointerRay(e);
     }
     if (this.showFill) {
       this.ray.setFromCamera(this.pointer, this.camera);
-      this.sectionLayer.updateMatrixWorld(true);
+      layer.updateMatrixWorld(true);
       const cap = this.ray.intersectObjects(
-        this.sectionLayer.children,
+        layer.children,
         false,
       )[0];
       if (
@@ -1335,7 +1376,7 @@ export class Viewer {
           cap.point.distanceTo(this.camera.position) <=
             hit.point.distanceTo(this.camera.position) + 1e-5)
       )
-        return { point: cap.point, kind: "Corte · face" };
+        return { point: cap.point, kind: "Corte · face", modelId };
     }
     return null;
   }
@@ -1506,7 +1547,10 @@ export class Viewer {
         }
       }
     }
-    if (this.mode === "measure" && this.hover) {
+    if (["measure", "anchor"].includes(this.mode) && this.hover) {
+      if (this.mode === "anchor" && this.anchorPreviewFrom) {
+        svg += `<g class="anchor-preview">${line(new T.Vector3().fromArray(this.anchorPreviewFrom), this.hover.point, undefined, true)}</g>`;
+      }
       svg += marker(this.hover.point, this.hover.kind, true);
       this.overlay.dataset.snap = this.hover.projected
         ? "Projetado"
@@ -1515,7 +1559,10 @@ export class Viewer {
         this.start &&
         this.startKind.startsWith("Corte") &&
         this.constraint === "free";
-      this.hud.textContent =
+      const point = this.hover.point;
+      this.hud.textContent = (this.mode === "anchor"
+        ? `${this.anchorAction} · X ${point.x.toFixed(3)} · Y ${point.z.toFixed(3)} · Z ${point.y.toFixed(3)} m · `
+        : "") +
         this.hover.kind +
         (this.hover.projected ? " · projetado" : "") +
         (onSection ? " · plano do corte" : "");

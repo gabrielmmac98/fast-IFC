@@ -278,13 +278,19 @@ export default function App() {
     const v = viewer.current;
     if (!v) return;
     v.activeModelId = activeId;
-    v.anchorModelId = faceAlignment
+    const anchorModelId = faceAlignment
       ? faceAlignment.source ? faceAlignment.referenceId : faceAlignment.sourceId
       : pointAlignment
       ? pointAlignment.points.length < 2
         ? pointAlignment.sourceId
         : pointAlignment.referenceId
-      : null;
+      : mode === "anchor" && picking && picking !== "target" ? activeId : null;
+    const anchorAction = picking === "source" ? "Âncora" : picking === "target" ? "Destino" : "Ponto";
+    if (v.anchorModelId !== anchorModelId || v.anchorAction !== anchorAction) v.cancelMeasure();
+    v.anchorModelId = anchorModelId;
+    v.anchorAction = anchorAction;
+    v.anchorPreviewFrom = mode === "anchor" && picking === "target" && activeModel
+      ? activeModel.pose.position : null;
     v.onAlignmentFace = (face) => {
       if (!faceAlignment || mode !== "align-model-faces") return;
       const expected = faceAlignment.source ? faceAlignment.referenceId : faceAlignment.sourceId;
@@ -1647,9 +1653,9 @@ export default function App() {
             <div className="mode-hint alignment-hint">
               <MousePointer2 size={14} />
               {picking === "source"
-                ? "Clique no ponto de ancoragem do modelo."
+                ? "Definir âncora: confira o marcador de snap e clique para confirmar. Esc cancela."
                 : picking === "target"
-                  ? "Clique no destino da âncora."
+                  ? "Mover até ponto: confira o destino e a linha de deslocamento; clique para confirmar. Esc cancela."
                   : picking === "north-start"
                     ? "Clique no primeiro ponto da direção de norte."
                     : "Clique no segundo ponto, no sentido do norte."}
@@ -2154,7 +2160,7 @@ export default function App() {
             <Keyboard size={14} />
             Atalhos
           </span>
-          <b>v2.5.1</b>
+          <b>v2.5.2</b>
         </div>
       </footer>
       {toast && (

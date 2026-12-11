@@ -1,4 +1,4 @@
-# Fast IFC 2.5.1
+# Fast IFC 2.5.2
 
 Visualizador IFC em português com importação local, cortes orientados por faces e cotas com snap. React, Three.js, three-mesh-bvh e web-ifc (WebAssembly).
 
@@ -13,13 +13,13 @@ Porta 3000. `npm run build` gera `dist/`, que deve ser servido por HTTP junto co
 
 ## Aplicativo Windows
 
-Abra `Fast-IFC-2.5.1-Windows-x64.exe` no Windows 10/11 de 64 bits. O executável é portátil e inclui o visualizador e o leitor IFC. Usa o Microsoft Edge WebView2 Runtime em uma janela própria e funciona offline com o runtime instalado. Se precisar instalar o runtime, use o [instalador oficial da Microsoft](https://aka.ms/webview2). O executável não tem assinatura Authenticode.
+Abra `Fast-IFC-2.5.2-Windows-x64.exe` no Windows 10/11 de 64 bits. O executável é portátil e inclui o visualizador e o leitor IFC. Usa o Microsoft Edge WebView2 Runtime em uma janela própria e funciona offline com o runtime instalado. Se precisar instalar o runtime, use o [instalador oficial da Microsoft](https://aka.ms/webview2). O executável não tem assinatura Authenticode.
 
-Para compilar, instale Node.js 22.12+ e Go 1.25+, depois execute `npm ci` e `npm run package:windows`. O pacote é gerado em `delivery/Fast-IFC-2.5.1-Windows-x64.exe`. O comando aceita compilação cruzada no Linux. O visualizador embutido é servido em `127.0.0.1:32150` somente enquanto a janela está aberta, para o worker IFC e o WebAssembly compartilharem a origem. O perfil do WebView2 fica na pasta local de cache do usuário.
+Para compilar, instale Node.js 22.12+ e Go 1.25+, depois execute `npm ci` e `npm run package:windows`. O pacote é gerado em `delivery/Fast-IFC-2.5.2-Windows-x64.exe`. O comando aceita compilação cruzada no Linux. O visualizador embutido é servido em `127.0.0.1:32150` somente enquanto a janela está aberta, para o worker IFC e o WebAssembly compartilharem a origem. O perfil do WebView2 fica na pasta local de cache do usuário.
 
 ## Versão local
 
-`npm run package:local` prepara `delivery/Fast-IFC-Local-v2.5.1/`. Requer Node.js 22+ no computador do usuário, mas não requer instalar dependências, internet nem login. Extraia para uma pasta nova, feche o terminal da versão anterior e execute `Iniciar-Windows.bat`. No macOS/Linux, execute `node iniciar.mjs` na pasta extraída.
+`npm run package:local` prepara `delivery/Fast-IFC-Local-v2.5.2/`. Requer Node.js 22+ no computador do usuário, mas não requer instalar dependências, internet nem login. Extraia para uma pasta nova, feche o terminal da versão anterior e execute `Iniciar-Windows.bat`. No macOS/Linux, execute `node iniciar.mjs` na pasta extraída.
 
 O servidor usa somente módulos internos do Node.js e escuta em `127.0.0.1`. Abre o navegador automaticamente na porta 3210, ou numa porta livre até 3220. Mantenha o terminal aberto durante o uso; feche-o para encerrar. O pacote remove fontes externas e inclui as licenças das bibliotecas.
 
@@ -33,7 +33,7 @@ Quando faltar uma referência compatível, **Alinhar por pontos correspondentes*
 
 O relatório apresenta a direção TrueNorth em relação ao +Y do IFC, a rotação atual do modelo na cena e a correção de alinhamento separadamente. Sem metadados compatíveis, o botão de alinhamento por norte explica a indisponibilidade. O alinhamento por pontos permanece disponível.
 
-A árvore à esquerda ativa a edificação inteira. Na vista 3D, o clique seleciona um elemento visível do IFC ativo. Troque de IFC na árvore. Cotas e cortes continuam operando sobre a cena. Na aba **Modelos**, ajuste a posição da âncora e a rotação em torno do eixo vertical. **Definir âncora** escolhe um ponto sem deslocar o modelo e **Mover até ponto** desloca a âncora até outro ponto. **Enquadrar IFC** traz o modelo ativo para a vista.
+A árvore à esquerda ativa a edificação inteira. Na vista 3D, o clique seleciona um elemento visível do IFC ativo. Troque de IFC na árvore. Cotas e cortes continuam operando sobre a cena. Na aba **Modelos**, ajuste a posição da âncora e a rotação em torno do eixo vertical. **Definir âncora** escolhe um ponto sem deslocar o modelo e **Mover até ponto** desloca a âncora até outro ponto. As duas ferramentas mostram uma prévia sob o cursor, com os mesmos snaps da medição: quadrado para vértice, losango para aresta e círculo para face, incluindo contornos e preenchimentos de corte. O indicador exibe o tipo de snap e as coordenadas X/Y/Z do ponto. Ao definir a âncora, somente o IFC ativo participa da seleção. Ao mover, uma linha tracejada da âncora ao destino mostra a distância antes da confirmação. O clique confirma o ponto indicado; **Esc** cancela e clicar fora da geometria não altera o modelo. Arrastar continua orbitando, sem confirmar o ponto. **Enquadrar IFC** traz o modelo ativo para a vista.
 
 **Novo trabalho** abre uma cena vazia. Se houver alterações pendentes, você pode salvar o trabalho atual, descartar as alterações ou cancelar.
 
