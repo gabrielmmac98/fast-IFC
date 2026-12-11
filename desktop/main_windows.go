@@ -42,8 +42,12 @@ func run() error {
 	if err != nil {
 		return errors.New("O IFC Flow não conseguiu reservar a porta local 32150. Feche outra instância do aplicativo, se houver, e tente novamente.")
 	}
+	saver := &projectSaver{host: address}
+	mux := http.NewServeMux()
+	mux.Handle("/__ifcflow_save", saver)
+	mux.Handle("/", appHandler(address))
 	server := &http.Server{
-		Handler:           appHandler(address),
+		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	defer server.Close()
@@ -61,6 +65,18 @@ func run() error {
 	}
 	defer window.Destroy()
 	window.SetSize(820, 620, webview.HintMin)
+	if err := window.Bind("chooseIFCFlowSaveFile", func(name string, size int64) (string, error) {
+		path, err := chooseProjectFile(uintptr(window.Window()), name)
+		if path == "" || err != nil {
+			return "", err
+		}
+		return saver.authorize(path, size)
+	}); err != nil {
+		return err
+	}
+	if err := installCloseGuard(window); err != nil {
+		return err
+	}
 	window.Navigate("http://" + address + "/")
 	window.Run()
 	return nil

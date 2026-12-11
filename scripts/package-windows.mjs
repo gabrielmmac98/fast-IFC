@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 const desktop = new URL("../desktop/", import.meta.url);
 const destination = new URL(
-  "../delivery/IFC-Flow-2.3-Windows-x64.exe",
+  "../delivery/IFC-Flow-2.4-Windows-x64.exe",
   import.meta.url,
 );
 const app = new URL("app/", desktop);
@@ -56,4 +56,4 @@ execFileSync(
     stdio: "inherit",
   },
 );
-console.log("Executável gerado em delivery/IFC-Flow-2.3-Windows-x64.exe");
+console.log("Executável gerado em delivery/IFC-Flow-2.4-Windows-x64.exe");

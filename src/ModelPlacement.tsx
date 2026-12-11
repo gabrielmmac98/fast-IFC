@@ -1,3 +1,4 @@
+import { northLabel } from "./north";
 import { useState } from "react";
 import { Anchor, Eye, EyeOff, Maximize, Move, Trash2 } from "lucide-react";
 import type { ModelPose, SceneModel, Vec3 } from "./model-data";
@@ -8,6 +9,8 @@ export function ModelPlacement({
   onAnchor,
   onMove,
   onFocus,
+  onNorth,
+  onClearNorth,
   onRemove,
   picking,
 }: {
@@ -17,6 +20,8 @@ export function ModelPlacement({
   onMove: () => void;
   onRemove: () => void;
   onFocus: () => void;
+  onNorth: () => void;
+  onClearNorth: () => void;
   picking: string | null;
 }) {
   const { pose } = model;
@@ -31,11 +36,21 @@ export function ModelPlacement({
     <section className="placement-panel">
       <h2>Posicionamento do modelo</h2>
       <p title={model.file.name}>{model.file.name}</p>
-      <small>
-        {model.north === null
-          ? "Norte não informado no IFC"
-          : `Norte IFC disponível · rotação aplicada ${pose.angle.toFixed(2)}°`}
-      </small>
+      <small>{northLabel(model)}</small>
+      <div className="placement-actions">
+        <button
+          className="button light"
+          onClick={onNorth}
+          disabled={!pose.visible}
+        >
+          Indicar norte
+        </button>
+        {model.manualNorth != null && (
+          <button className="button light" onClick={onClearNorth}>
+            Usar norte IFC
+          </button>
+        )}
+      </div>
       <form
         onSubmit={(e) => {
           e.preventDefault();

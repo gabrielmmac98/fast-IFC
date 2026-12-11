@@ -111,3 +111,22 @@
 @media (max-width: 720px) {
   .project-actions .reset-view { display: none; }
 }
+
+.empty-scene { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; pointer-events: none; color: #64736e; }
+.empty-scene strong { font-size: 14px; }
+.empty-scene p { margin: 0; text-align: center; padding-inline: 20px; }
+[data-theme="dark"] .empty-scene { color: #b2c8bf; }
+.north-review { margin: 8px 10px; }
+.north-report { width: min(100%, 500px); max-height: 90vh; overflow-y: auto; }
+.north-report h2 { display: flex; gap: 9px; align-items: center; padding-right: 25px; }
+.north-report label { display: grid; gap: 6px; }
+.north-report select, .save-work-dialog input { padding: 7px; border: 1px solid var(--line); border-radius: 6px; background: Canvas; color: CanvasText; }
+.north-results { list-style: none; padding: 0; margin: 14px 0; max-height: 35vh; overflow-y: auto; }
+.north-results li { display: grid; gap: 3px; padding: 9px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.north-results span { font-size: 11px; }
+.north-results b { font-size: 11px; }
+.north-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.save-work-dialog input { display: block; width: 100%; margin-top: 5px; }
+.exit-dialog { width: min(100%, 460px); }
+.exit-dialog .north-actions { flex-wrap: wrap; }
+.exit-backdrop { z-index: 90; }

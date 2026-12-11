@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 
-const app = spawn(process.execPath, [fileURLToPath(new URL('../delivery/IFC-Flow-Local-v2.3/iniciar.mjs', import.meta.url)), '--no-open'], { stdio: ['ignore', 'pipe', 'inherit'] });
+const app = spawn(process.execPath, [fileURLToPath(new URL('../delivery/IFC-Flow-Local-v2.4/iniciar.mjs', import.meta.url)), '--no-open'], { stdio: ['ignore', 'pipe', 'inherit'] });
 let browser;
 try {
   const url = await new Promise((resolve, reject) => {
@@ -19,7 +19,7 @@ try {
   page.on('pageerror', e => errors.push(e.message));
   await page.route('**/*', route => { if (new URL(route.request().url()).hostname !== '127.0.0.1') { external.push(route.request().url()); return route.abort(); } return route.continue(); });
   await page.goto(url);
-  await expect(page.locator('h1')).toHaveText('Edifício Aurora');
+  await expect(page.locator('h1')).toHaveText('Novo trabalho');
   await page.locator('input[accept=".ifc"]').setInputFiles(fileURLToPath(new URL('../tests/millimeters.ifc', import.meta.url)));
   await expect(page.locator('h1')).toHaveText('millimeters', { timeout: 30000 });
   await expect(page.locator('.version')).toHaveText('IFC4');

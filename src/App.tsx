@@ -1,3 +1,6 @@
+import { downloadWork, projectName, saveWorkAs } from "./save-work";
+import { NorthReport } from "./NorthReport";
+import { chooseNorthReference, compareNorth, normalizeAngle } from "./north";
 import { ModelPlacement } from "./ModelPlacement";
 import { stageIFC } from "./model-import";
 import { readProject, writeProject, type ProjectSettings } from "./project";
@@ -6,6 +9,7 @@ import {
   type ModelPose,
   type SceneModel,
   type StagedModel,
+  type Vec3,
 } from "./model-data";
 import {
   initialRenderProfile,
@@ -66,6 +70,11 @@ import {
 } from "lucide-react";
 import type { Constraint } from "./precision";
 type Measure = Measurement;
+type DesktopWindow = Window & {
+  ifcFlowWindowReady?: () => Promise<void>;
+  ifcFlowApproveClose?: () => Promise<void>;
+};
+
 export default function App() {
   const viewport = useRef<HTMLDivElement>(null),
     viewer = useRef<Viewer | null>(null),
@@ -73,13 +82,17 @@ export default function App() {
     projectInput = useRef<HTMLInputElement>(null),
     loadController = useRef<AbortController | null>(null),
     toolbarDrag = useRef<{ dx: number; dy: number } | null>(null),
-    cancelLoad = useRef<() => void>(() => {});
+    cancelLoad = useRef<() => void>(() => {}),
+    northStart = useRef<Vec3 | null>(null),
+    savedSignature = useRef<string | null>(null),
+    captureRestoredBaseline = useRef(false),
+    closeCheck = useRef<() => boolean>(() => false);
   const [items, setItems] = useState<Item[]>([]),
     [selected, setSelected] = useState<Item | null>(null),
-    [name, setName] = useState("Edifício Aurora"),
-    [fileName, setFileName] = useState("Edifício Aurora.ifc"),
-    [schema, setSchema] = useState("Modelo de demonstração"),
-    [size, setSize] = useState("Gerado localmente"),
+    [name, setName] = useState("Novo trabalho"),
+    [fileName, setFileName] = useState("Nenhum IFC"),
+    [schema, setSchema] = useState(""),
+    [size, setSize] = useState("—"),
     [mode, setMode] = useState("select"),
     [tab, setTab] = useState("properties"),
     [cut, setCut] = useState(false),
@@ -91,7 +104,7 @@ export default function App() {
     [help, setHelp] = useState(false),
     [search, setSearch] = useState(""),
     [hidden, setHidden] = useState<string[]>([]),
-    [expanded, setExpanded] = useState<string[]>(["Térreo"]),
+    [expanded, setExpanded] = useState<string[]>([]),
     [measurements, setMeasurements] = useState<Measure[]>([]),
     [busy, setBusy] = useState(false),
     [toast, setToast] = useState(""),
@@ -112,8 +125,22 @@ export default function App() {
     [placements, setPlacements] = useState(0);
   const [models, setModels] = useState<SceneModel[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [picking, setPicking] = useState<"source" | "target" | null>(null);
-  const [alignNorth, setAlignNorth] = useState(false);
+  const [picking, setPicking] = useState<
+    "source" | "target" | "north-start" | "north-end" | null
+  >(null);
+  const [alignNorth, setAlignNorth] = useState(
+    () => localStorage.getItem("ifc-flow.align-north") === "true",
+  );
+  const [northReport, setNorthReport] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [confirmExit, setConfirmExit] = useState(false);
+  const [downloadDraft, setDownloadDraft] = useState<{
+    file: Blob;
+    name: string;
+    signature: string;
+  } | null>(null);
+  const [referenceId, setReferenceId] = useState<string | null>(null);
+  const [northApplied, setNorthApplied] = useState<Record<string, number>>({});
   const [importPosition, setImportPosition] = useState("shared");
   const [importOptions, setImportOptions] = useState(false);
   const [toolbar, setToolbar] = useState<ProjectSettings["toolbar"]>(null);
@@ -125,7 +152,7 @@ export default function App() {
       setItems([...v.items]);
       v.onSelect = (item) => {
         setSelected(item);
-        if (item?.modelId) setActiveId(item.modelId);
+        if (item) setTab("properties");
       };
       v.onMeasure = (m) => setMeasurements((old) => [...old, m]);
       v.onInfo = setToast;
@@ -187,6 +214,9 @@ export default function App() {
         setPicking(null);
         viewer.current?.cancelMeasure();
         setHelp(false);
+        setNorthReport(false);
+        setConfirmExit(false);
+        setDownloadDraft(null);
         setSettings(false);
       }
       if (e.key.toLowerCase() === "v") setMode("select");
@@ -204,10 +234,16 @@ export default function App() {
     return () => window.removeEventListener("keydown", key);
   }, []);
   const activeModel = models.find((model) => model.id === activeId);
+  const northReference =
+    models.find((model) => model.id === referenceId) ??
+    chooseNorthReference(models);
+  useEffect(() => {
+    localStorage.setItem("ifc-flow.align-north", String(alignNorth));
+  }, [alignNorth]);
   const chooseModel = (id: string) => {
     setActiveId(id);
     setTab("models");
-    setMode("model");
+    setMode("select");
     viewer.current?.highlightModel(id);
   };
   const applyPose = (id: string, pose: ModelPose) => {
@@ -223,11 +259,38 @@ export default function App() {
   useEffect(() => {
     const v = viewer.current;
     if (!v) return;
-    v.onModelPick = chooseModel;
+    v.activeModelId = activeId;
     v.onAnchorPick = (id, point) => {
       if (!activeModel || !picking) return;
-      if (picking === "source" && id !== activeModel.id) {
+      if (picking !== "target" && id !== activeModel.id) {
         setToast("Clique em um ponto do modelo selecionado.");
+        return;
+      }
+      if (picking === "north-start") {
+        northStart.current = point;
+        setPicking("north-end");
+        return;
+      }
+      if (picking === "north-end" && northStart.current) {
+        const [x, , z] = northStart.current;
+        const dx = point[0] - x,
+          dz = point[2] - z;
+        if (Math.hypot(dx, dz) < 0.001) {
+          setToast("Escolha um segundo ponto afastado no plano horizontal.");
+          return;
+        }
+        const manualNorth = normalizeAngle(
+          T.MathUtils.radToDeg(Math.atan2(dx, dz)) - activeModel.pose.angle,
+        );
+        setModels((current) =>
+          current.map((model) =>
+            model.id === activeModel.id ? { ...model, manualNorth } : model,
+          ),
+        );
+        northStart.current = null;
+        setPicking(null);
+        setMode("select");
+        setNorthReport(true);
         return;
       }
       const pose = activeModel.pose;
@@ -240,9 +303,79 @@ export default function App() {
           : pose.anchor;
       applyPose(activeModel.id, { ...pose, anchor, position: point });
       setPicking(null);
-      setMode("model");
+      setMode("select");
     };
   });
+
+  function alignLoaded() {
+    const v = viewer.current;
+    if (!v || !northReference) return;
+    const applied: Record<string, number> = {};
+    const poses = new Map<string, ModelPose>();
+    const next = models.map((model) => {
+      if (model.id === northReference.id) return model;
+      const match = compareNorth(northReference, model);
+      if (!match || Math.abs(match.correction) < 0.05) return model;
+      applied[model.id] = match.correction;
+      const pose = {
+        ...model.pose,
+        angle: normalizeAngle(model.pose.angle + match.correction),
+      };
+      poses.set(model.id, pose);
+      return { ...model, pose };
+    });
+    v.transformModels(poses, activeId);
+    setModels(next);
+    setMeasurements(v.measurementData());
+    setNorthApplied(applied);
+  }
+
+  function signature(settings: ProjectSettings) {
+    return JSON.stringify([
+      models.map((model) => [model.id, model.pose, model.manualNorth]),
+      settings,
+    ]);
+  }
+
+  useEffect(() => {
+    closeCheck.current = () => {
+      const v = viewer.current;
+      return Boolean(
+        v &&
+        models.length &&
+        signature(workSettings(v)) !== savedSignature.current,
+      );
+    };
+    if (captureRestoredBaseline.current && viewer.current) {
+      captureRestoredBaseline.current = false;
+      savedSignature.current = signature(workSettings(viewer.current));
+    }
+  });
+
+  useEffect(() => {
+    const desktop = window as DesktopWindow;
+    const onClose = () => {
+      if (closeCheck.current()) {
+        setNorthReport(false);
+        setConfirmExit(true);
+      } else {
+        void desktop.ifcFlowApproveClose?.();
+      }
+    };
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (!desktop.ifcFlowApproveClose && closeCheck.current()) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    };
+    window.addEventListener("ifcflow-close-request", onClose);
+    window.addEventListener("beforeunload", beforeUnload);
+    void desktop.ifcFlowWindowReady?.().catch(() => {});
+    return () => {
+      window.removeEventListener("ifcflow-close-request", onClose);
+      window.removeEventListener("beforeunload", beforeUnload);
+    };
+  }, []);
 
   function describe(next: SceneModel[]) {
     const single = next.length === 1 ? next[0] : null;
@@ -330,11 +463,6 @@ export default function App() {
       controller.signal.throwIfAborted();
       const next = project ? [] : [...models];
       const firstOrigin = next[0]?.origin ?? staged[0].origin;
-      const reference = next.find((model) => model.north !== null);
-      const north =
-        reference?.north != null
-          ? reference.north + reference.pose.angle
-          : staged.find((model) => model.north !== null)?.north;
       const additions = staged.map((model, index): SceneModel => {
         const restored = project?.models[index];
         const pose: ModelPose = restored?.pose ?? {
@@ -346,10 +474,7 @@ export default function App() {
                   .sub(new T.Vector3().fromArray(firstOrigin))
                   .toArray()
               : [0, 0, 0],
-          angle:
-            alignNorth && north != null && model.north != null
-              ? (((north - model.north) % 360) + 360) % 360
-              : 0,
+          angle: 0,
           visible: true,
         };
         return {
@@ -358,10 +483,29 @@ export default function App() {
           pose,
           schema: model.schema,
           north: model.north,
+          manualNorth: restored?.manualNorth,
           origin: model.origin,
           placements: model.placements,
         };
       });
+      const reference = project
+        ? (additions.find(
+            (model) => model.id === project.settings.northReference,
+          ) ?? chooseNorthReference(additions))
+        : (next.find((model) => model.id === referenceId) ??
+          chooseNorthReference([...next, ...additions]));
+      const applied: Record<string, number> = {};
+      if (alignNorth && !project && reference) {
+        for (const addition of additions) {
+          if (addition.id === reference.id) continue;
+          const match = compareNorth(reference, addition);
+          if (!match || Math.abs(match.correction) < 0.05) continue;
+          addition.pose.angle = normalizeAngle(
+            addition.pose.angle + match.correction,
+          );
+          applied[addition.id] = match.correction;
+        }
+      }
       const reset = Boolean(project || !models.length);
       if (reset) {
         v.clear();
@@ -383,7 +527,10 @@ export default function App() {
         v.appendModel(model.id, staged[index], model.pose);
       next.push(...additions);
       v.refreshModels(true);
-      if (project) restoreSettings(v, project.settings);
+      if (project) {
+        restoreSettings(v, project.settings);
+        captureRestoredBaseline.current = true;
+      }
       setModels(next);
       setItems([...v.items]);
       describe(next);
@@ -396,18 +543,16 @@ export default function App() {
       const macro = project?.settings.tab === "models";
       if (macro && savedId && next.some((model) => model.id === savedId))
         v.highlightModel(savedId);
-      setMode(macro ? "model" : "select");
-      const missing = additions.filter((model) => model.north === null).length;
-      const northNotice =
-        alignNorth && missing
-          ? ` ${missing} sem norte informado, com orientação original.`
-          : next.length > 1 && !alignNorth
-            ? " Norte não realinhado. Confira as opções de importação e o posicionamento dos modelos."
-            : "";
+      setMode("select");
+      setReferenceId(reference?.id ?? null);
+      setNorthApplied(applied);
+      setNorthReport(!project && alignNorth && next.length > 1);
       setToast(
         project
           ? "Trabalho restaurado."
-          : `${additions.length} IFC(s) importado(s).${northNotice}`,
+          : next.length > 1
+            ? `${additions.length} IFC(s) importado(s). Confira as direções em Revisar nortes.`
+            : "IFC importado.",
       );
     } catch (error) {
       if (!controller.signal.aborted)
@@ -422,59 +567,72 @@ export default function App() {
     }
   }
 
-  function saveWork() {
+  function workSettings(v: Viewer): ProjectSettings {
+    return {
+      activeModel: activeId,
+      camera: v.camera.position.toArray(),
+      target: v.controls.target.toArray(),
+      pivot: v.pivot?.toArray() ?? null,
+      pivotName: pivot,
+      yaw,
+      view: view as ProjectSettings["view"],
+      profile,
+      theme,
+      snap,
+      constraint,
+      toolbar,
+      hidden,
+      showPlane,
+      showFill,
+      showEdges,
+      expanded,
+      left,
+      alignNorth,
+      northReference: referenceId,
+      tab: tab as ProjectSettings["tab"],
+      importPosition: importPosition as ProjectSettings["importPosition"],
+      cut: {
+        active: cut,
+        reverse: reversed,
+        axis: axis as ProjectSettings["cut"]["axis"],
+        percent: level,
+        face: v.facePlane
+          ? {
+              normal: v.facePlane.normal.toArray(),
+              constant: v.facePlane.constant,
+            }
+          : null,
+      },
+      measurements: v.measurementData(),
+    };
+  }
+
+  async function saveWork(closeAfter = false) {
     const v = viewer.current;
-    if (!v || !models.length) return;
+    if (!v || !models.length || saving) return;
+    setSaving(true);
     try {
-      const file = writeProject(models, {
-        activeModel: activeId,
-        camera: v.camera.position.toArray(),
-        target: v.controls.target.toArray(),
-        pivot: v.pivot?.toArray() ?? null,
-        pivotName: pivot,
-        yaw,
-        view: view as ProjectSettings["view"],
-        profile,
-        theme,
-        snap,
-        constraint,
-        toolbar,
-        hidden,
-        showPlane,
-        showFill,
-        showEdges,
-        expanded,
-        left,
-        alignNorth,
-        tab: tab as ProjectSettings["tab"],
-        importPosition: importPosition as ProjectSettings["importPosition"],
-        cut: {
-          active: cut,
-          reverse: reversed,
-          axis: axis as ProjectSettings["cut"]["axis"],
-          percent: level,
-          face: v.facePlane
-            ? {
-                normal: v.facePlane.normal.toArray(),
-                constant: v.facePlane.constant,
-              }
-            : null,
-        },
-        measurements: v.measurementData(),
-      });
-      const url = URL.createObjectURL(file);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `${name}.ifcflow`;
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      setToast("Trabalho exportado com os IFCs e as configurações.");
+      const settings = workSettings(v);
+      const saved = signature(settings);
+      const file = writeProject(models, settings);
+      const suggested = projectName(name);
+      const result = await saveWorkAs(file, suggested);
+      if (result === "saved") {
+        savedSignature.current = saved;
+        setToast("Trabalho salvo na pasta escolhida.");
+        if (closeAfter && !closeCheck.current())
+          void (window as DesktopWindow).ifcFlowApproveClose?.();
+      }
+      if (result === "download")
+        setDownloadDraft({ file, name: suggested, signature: saved });
     } catch (error) {
       setToast(
         error instanceof Error
           ? error.message
           : "Não foi possível salvar o trabalho.",
       );
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -485,19 +643,18 @@ export default function App() {
     v.removeModel(id);
     if (!next.length) {
       v.cut(false, "Z", 65);
-      v.demo();
-      v.reindex();
-      v.setEdges(showEdges);
+      v.clear();
+      v.fit();
       setCut(false);
       setAxis("Z");
       setReversed(false);
       setMeasurements([]);
       setHidden([]);
-      setExpanded(["Térreo"]);
-      setName("Edifício Aurora");
-      setFileName("Edifício Aurora.ifc");
-      setSize("Gerado localmente");
-      setSchema("Modelo de demonstração");
+      setExpanded([]);
+      setName("Novo trabalho");
+      setFileName("Nenhum IFC");
+      setSize("—");
+      setSchema("");
       setPlacements(0);
     } else {
       describe(next);
@@ -548,7 +705,6 @@ export default function App() {
   const chooseMode = (m: string) => {
     setMode(m);
     setPicking(null);
-    if (m === "model") setTab("models");
     if (m === "select") {
       viewer.current?.highlightModel(null);
       setTab("properties");
@@ -693,11 +849,13 @@ export default function App() {
           <div>
             <div className="title-line">
               <h1>{name}</h1>
-              <span className="version">
-                {schema.includes("demonstração") ? "EXEMPLO" : schema}
-              </span>
+              {schema && <span className="version">{schema}</span>}
             </div>
-            <p>Explore seu modelo. Entenda cada detalhe.</p>
+            <p>
+              {models.length
+                ? "Explore modelos, cortes e cotas."
+                : "Importe IFCs ou abra um trabalho salvo."}
+            </p>
           </div>
         </div>
         <div className="project-actions">
@@ -718,8 +876,8 @@ export default function App() {
           </button>
           <button
             className="button light work-action"
-            disabled={busy || !models.length}
-            onClick={saveWork}
+            disabled={busy || saving || !models.length}
+            onClick={() => void saveWork()}
           >
             <Save size={15} />
             Salvar trabalho
@@ -774,8 +932,8 @@ export default function App() {
                 />
               </label>
               <p>
-                Usa o TrueNorth do primeiro IFC que informar o norte. Arquivos
-                sem esse dado mantêm sua orientação.
+                Prioriza TrueNorth e usa o norte da grade quando os IFCs indicam
+                o mesmo EPSG. A revisão mostra os ajustes aplicados.
               </p>
               <label htmlFor="import-position">Posição inicial</label>
               <select
@@ -822,6 +980,7 @@ export default function App() {
                   className={activeId === model.id ? "active" : ""}
                   key={model.id}
                   aria-label={`Selecionar modelo ${model.file.name}`}
+                  aria-pressed={activeId === model.id}
                   onClick={() => chooseModel(model.id)}
                 >
                   {model.pose.visible ? (
@@ -838,6 +997,14 @@ export default function App() {
               <Box size={17} />
               <strong>{fileName}</strong>
             </div>
+          )}
+          {models.length > 0 && (
+            <button
+              className="button light north-review"
+              onClick={() => setNorthReport(true)}
+            >
+              Revisar nortes
+            </button>
           )}
           <div className="tree">
             <div className="tree-site">
@@ -921,6 +1088,13 @@ export default function App() {
           }}
         >
           <div className={`viewport ${mode}`} ref={viewport} />
+          {!models.length && !busy && !error && (
+            <div className="empty-scene">
+              <Box size={30} strokeWidth={1.4} />
+              <strong>Nenhum modelo aberto</strong>
+              <p>Arraste arquivos IFC ou use Importar IFCs para começar.</p>
+            </div>
+          )}
           {error && (
             <div className="error-overlay">
               <Info />
@@ -1023,7 +1197,6 @@ export default function App() {
             </button>
             {[
               { id: "select", icon: MousePointer2, label: "Selecionar (V)" },
-              { id: "model", icon: Box, label: "Selecionar modelo inteiro" },
               {
                 id: "pan",
                 icon: Hand,
@@ -1278,7 +1451,11 @@ export default function App() {
               <MousePointer2 size={14} />
               {picking === "source"
                 ? "Clique no ponto de ancoragem do modelo."
-                : "Clique no destino da âncora."}
+                : picking === "target"
+                  ? "Clique no destino da âncora."
+                  : picking === "north-start"
+                    ? "Clique no primeiro ponto da direção de norte."
+                    : "Clique no segundo ponto, no sentido do norte."}
             </div>
           )}
         </section>
@@ -1290,8 +1467,7 @@ export default function App() {
               <button
                 className={tab === "models" ? "active" : ""}
                 onClick={() => {
-                  if (activeId) chooseModel(activeId);
-                  else chooseMode("model");
+                  setTab("models");
                 }}
               >
                 Modelos
@@ -1335,6 +1511,20 @@ export default function App() {
                     setMode("anchor");
                   }}
                   onFocus={() => viewer.current?.focusModel(activeModel.id)}
+                  onNorth={() => {
+                    northStart.current = null;
+                    setPicking("north-start");
+                    setMode("anchor");
+                  }}
+                  onClearNorth={() =>
+                    setModels((current) =>
+                      current.map((model) =>
+                        model.id === activeModel.id
+                          ? { ...model, manualNorth: undefined }
+                          : model,
+                      ),
+                    )
+                  }
                   onRemove={() => removeModel(activeModel.id)}
                 />
               ) : (
@@ -1385,9 +1575,7 @@ export default function App() {
                     <dd>
                       {selected
                         ? `#${selected.expressId ?? selected.id}`
-                        : schema.includes("demonstração")
-                          ? "Demonstração"
-                          : schema}
+                        : schema || "—"}
                     </dd>
                   </div>
                   <div>
@@ -1756,7 +1944,7 @@ export default function App() {
             <Keyboard size={14} />
             Atalhos
           </span>
-          <b>v2.3</b>
+          <b>v2.4</b>
         </div>
       </footer>
       {toast && (
@@ -1767,6 +1955,108 @@ export default function App() {
             <X size={14} />
           </button>
         </div>
+      )}
+      {confirmExit && (
+        <div
+          className="modal-backdrop exit-backdrop"
+          onClick={() => setConfirmExit(false)}
+        >
+          <section
+            className="help-modal exit-dialog"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="exit-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 id="exit-title">Salvar antes de sair?</h2>
+            <p>Há alterações neste trabalho que ainda precisam ser salvas.</p>
+            <div className="north-actions">
+              <button
+                autoFocus
+                className="button light"
+                onClick={() => setConfirmExit(false)}
+              >
+                Cancelar
+              </button>
+              <button
+                className="button light"
+                disabled={saving}
+                onClick={() =>
+                  void (window as DesktopWindow).ifcFlowApproveClose?.()
+                }
+              >
+                Sair sem salvar
+              </button>
+              <button
+                className="button primary"
+                disabled={saving}
+                onClick={() => void saveWork(true)}
+              >
+                Salvar e sair
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+      {downloadDraft && (
+        <div className="modal-backdrop" onClick={() => setDownloadDraft(null)}>
+          <form
+            className="help-modal save-work-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="work-save-title"
+            onClick={(event) => event.stopPropagation()}
+            onSubmit={(event) => {
+              event.preventDefault();
+              downloadWork(downloadDraft.file, downloadDraft.name);
+              savedSignature.current = downloadDraft.signature;
+              setDownloadDraft(null);
+              setToast("Trabalho exportado.");
+            }}
+          >
+            <h2 id="work-save-title">Salvar trabalho como</h2>
+            <label htmlFor="work-name">Nome do arquivo</label>
+            <input
+              id="work-name"
+              autoFocus
+              required
+              value={downloadDraft.name}
+              onChange={(event) =>
+                setDownloadDraft({ ...downloadDraft, name: event.target.value })
+              }
+            />
+            <p>
+              A pasta é definida pelas configurações de download do navegador.
+              No aplicativo Windows, a janela de salvamento permite escolher a
+              pasta.
+            </p>
+            <div className="north-actions">
+              <button
+                type="button"
+                className="button light"
+                onClick={() => setDownloadDraft(null)}
+              >
+                Cancelar
+              </button>
+              <button type="submit" className="button primary">
+                Baixar trabalho
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+      {northReport && models.length > 0 && (
+        <NorthReport
+          models={models}
+          reference={northReference}
+          applied={northApplied}
+          onReference={(id) => {
+            setReferenceId(id);
+            setNorthApplied({});
+          }}
+          onAlign={alignLoaded}
+          onClose={() => setNorthReport(false)}
+        />
       )}
       {help && (
         <div className="modal-backdrop" onClick={() => setHelp(false)}>
@@ -1782,8 +2072,8 @@ export default function App() {
             </span>
             <h2>Seu modelo, em detalhe.</h2>
             <p>
-              Abra um arquivo .ifc ou explore o modelo de demonstração. Todo o
-              processamento acontece no seu navegador.
+              Abra um arquivo IFC ou um trabalho salvo. Todo o processamento
+              acontece no seu navegador.
             </p>
             <div className="help-keys">
               {[

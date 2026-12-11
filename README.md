@@ -1,4 +1,4 @@
-# IFC Flow 2.3
+# IFC Flow 2.4
 
 Visualizador IFC em português com importação local, cortes orientados por faces e cotas com snap. React, Three.js, three-mesh-bvh e web-ifc (WebAssembly).
 
@@ -13,23 +13,25 @@ Porta 3000. `npm run build` gera `dist/`, que deve ser servido por HTTP junto co
 
 ## Aplicativo Windows
 
-Abra `IFC-Flow-2.3-Windows-x64.exe` no Windows 10/11 de 64 bits. O executável é portátil e inclui o visualizador e o leitor IFC. Usa o Microsoft Edge WebView2 Runtime em uma janela própria e funciona offline com o runtime instalado. Se precisar instalar o runtime, use o [instalador oficial da Microsoft](https://aka.ms/webview2). O executável não tem assinatura Authenticode.
+Abra `IFC-Flow-2.4-Windows-x64.exe` no Windows 10/11 de 64 bits. O executável é portátil e inclui o visualizador e o leitor IFC. Usa o Microsoft Edge WebView2 Runtime em uma janela própria e funciona offline com o runtime instalado. Se precisar instalar o runtime, use o [instalador oficial da Microsoft](https://aka.ms/webview2). O executável não tem assinatura Authenticode.
 
-Para compilar, instale Node.js 22.12+ e Go 1.25+, depois execute `npm ci` e `npm run package:windows`. O pacote é gerado em `delivery/IFC-Flow-2.3-Windows-x64.exe`. O comando aceita compilação cruzada no Linux. O visualizador embutido é servido em `127.0.0.1:32150` somente enquanto a janela está aberta, para o worker IFC e o WebAssembly compartilharem a origem. O perfil do WebView2 fica na pasta local de cache do usuário.
+Para compilar, instale Node.js 22.12+ e Go 1.25+, depois execute `npm ci` e `npm run package:windows`. O pacote é gerado em `delivery/IFC-Flow-2.4-Windows-x64.exe`. O comando aceita compilação cruzada no Linux. O visualizador embutido é servido em `127.0.0.1:32150` somente enquanto a janela está aberta, para o worker IFC e o WebAssembly compartilharem a origem. O perfil do WebView2 fica na pasta local de cache do usuário.
 
 ## Versão local
 
-`npm run package:local` prepara `delivery/IFC-Flow-Local-v2.3/`. Requer Node.js 22+ no computador do usuário, mas não requer instalar dependências, internet nem login. Extraia para uma pasta nova, feche o terminal da versão anterior e execute `Iniciar-Windows.bat`. No macOS/Linux, execute `node iniciar.mjs` na pasta extraída.
+`npm run package:local` prepara `delivery/IFC-Flow-Local-v2.4/`. Requer Node.js 22+ no computador do usuário, mas não requer instalar dependências, internet nem login. Extraia para uma pasta nova, feche o terminal da versão anterior e execute `Iniciar-Windows.bat`. No macOS/Linux, execute `node iniciar.mjs` na pasta extraída.
 
 O servidor usa somente módulos internos do Node.js e escuta em `127.0.0.1`. Abre o navegador automaticamente na porta 3210, ou numa porta livre até 3220. Mantenha o terminal aberto durante o uso; feche-o para encerrar. O pacote remove fontes externas e inclui as licenças das bibliotecas.
 
 ## Múltiplos IFCs e arquivos de trabalho
 
-**Importar IFCs** aceita vários arquivos de uma vez e acrescenta modelos à cena. Em **Opções de importação**, mantenha coordenadas relativas para modelos da mesma base ou sobreponha as origens locais. Para alinhar nortes, marque **Alinhar pelo norte do IFC** antes da importação. A referência é o primeiro modelo que informa `TrueNorth`. Quando esse dado está ausente, a orientação original é preservada e o visualizador avisa. O visualizador não converte sistemas de referência geográfica distintos.
+O aplicativo inicia com a cena vazia. **Importar IFCs** aceita vários arquivos e acrescenta modelos à cena. Em **Opções de importação**, mantenha coordenadas relativas para modelos da mesma base ou sobreponha as origens locais.
 
-Selecione um IFC na árvore ou use **Selecionar modelo inteiro** na barra da vista. Na aba **Modelos**, informe a posição da âncora em metros e a rotação ao redor do eixo vertical. **Definir âncora** escolhe um ponto sem deslocar o modelo. **Mover até ponto** desloca a âncora até o ponto clicado. Use **Enquadrar IFC** se o deslocamento tirar o modelo da vista. As dimensões nas propriedades são as da caixa envolvente no referencial da cena.
+**Alinhar pelo norte do IFC** prioriza TrueNorth e considera a orientação do sistema de coordenadas do contexto. Se necessário, usa o norte de grade de MapConversion quando ambos os IFCs declaram o mesmo EPSG. A janela **Revisar nortes** mostra a referência, a origem de cada direção, os ajustes aplicados e os IFCs que precisam de conferência. Também permite escolher a referência e alinhar os IFCs já abertos. O visualizador ajusta a orientação e preserva a posição das âncoras. Para metadados ausentes ou incorretos, use **Indicar norte** na aba Modelos e clique em dois pontos na direção desejada. Esse ajuste fica no trabalho salvo.
 
-O arquivo `.ifcflow` armazena os IFCs originais, posições, rotações, âncoras, visibilidade, câmera, pivô, cortes, cotas e preferências da interface. Use **Salvar trabalho** e **Abrir trabalho**. Ao abrir um trabalho válido, a cena anterior é substituída. Uma falha de leitura preserva a cena aberta. O tamanho do arquivo corresponde aproximadamente à soma dos IFCs.
+A árvore à esquerda ativa a edificação inteira. Na vista 3D, o clique seleciona um elemento visível do IFC ativo. Troque de IFC na árvore. Cotas e cortes continuam operando sobre a cena. Na aba **Modelos**, ajuste a posição da âncora e a rotação em torno do eixo vertical. **Definir âncora** escolhe um ponto sem deslocar o modelo e **Mover até ponto** desloca a âncora até outro ponto. **Enquadrar IFC** traz o modelo ativo para a vista.
+
+O arquivo `.ifcflow` inclui os IFCs originais, posições, rotações, âncoras, visibilidade, câmera, cortes, cotas e preferências. **Salvar trabalho** abre a janela nativa **Salvar como** no Windows para escolher pasta e nome, com confirmação em caso de substituição. No navegador, usa o seletor de arquivos quando disponível. Nos demais navegadores, o aplicativo pede o nome e a pasta segue as preferências do navegador. Ao fechar a janela Windows com alterações pendentes, escolha **Salvar e sair**, **Sair sem salvar** ou **Cancelar**. Cancelar o seletor de arquivos mantém a janela aberta.
 
 As cotas livres com pontos sobre elementos acompanham esses pontos ao mover o IFC. Cotas projetadas e pontos de corte permanecem no referencial da cena. Arraste a barra pela alça lateral ou use as setas com a alça em foco. Um duplo clique na alça repõe a posição inicial.
 

@@ -7,6 +7,9 @@ test("federação IFC, norte, posicionamento e restauração do trabalho", async
   test.setTimeout(90_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "showSaveFilePicker", { value: undefined });
+  });
   await page.goto("http://localhost:3000");
   const input = page.locator('input[accept=".ifc"]');
   const projectInput = page.locator('input[accept=".ifcflow"]');
@@ -35,8 +38,10 @@ test("federação IFC, norte, posicionamento e restauração do trabalho", async
 
   // Whole-model picking and ordinary measurement both use the primary viewport.
   const area = (await page.locator(".viewport").boundingBox())!;
-  await page.getByRole("button", { name: "Selecionar modelo inteiro" }).click();
+  await page.getByRole("button", { name: "Selecionar modelo A.ifc" }).click();
   await page.mouse.click(area.x + area.width * 0.5, area.y + area.height * 0.5);
+  await expect(page.locator(".eyebrow")).toHaveText("ELEMENTO SELECIONADO");
+  await page.getByRole("button", { name: "Selecionar modelo A.ifc" }).click();
   await expect(page.locator(".placement-panel")).toContainText("A.ifc");
   await page.getByRole("button", { name: "Definir âncora" }).click();
   await page.mouse.click(area.x + area.width * 0.5, area.y + area.height * 0.5);
@@ -52,12 +57,21 @@ test("federação IFC, norte, posicionamento e restauração do trabalho", async
   );
   await expect(page.locator(".dimension:not(.live)")).toHaveCount(1);
 
-  await input.setInputFiles([second, { ...first, name: "C.ifc" }]);
+  await input.setInputFiles([
+    second,
+    { ...first, name: "C.ifc", buffer: Buffer.from(source) },
+  ]);
   await expect(page.locator(".model-list button")).toHaveCount(3, {
     timeout: 45_000,
   });
   await expect(page.locator(".model-badge")).toContainText("3 elementos");
   await expect(page.locator(".dimension:not(.live)")).toHaveCount(1);
+  const north = page.getByRole("dialog", { name: "Alinhamento dos nortes" });
+  await expect(north).toContainText("Rotação aplicada de 90°");
+  await expect(north).toContainText("Norte não informado no IFC");
+  await north
+    .getByRole("button", { name: "Fechar revisão", exact: true })
+    .click();
   await page
     .getByRole("button", { name: "Selecionar modelo B.ifc", exact: true })
     .click();
@@ -89,10 +103,18 @@ test("federação IFC, norte, posicionamento e restauração do trabalho", async
   const saved = info.outputPath("trabalho.ifcflow");
   const pending = page.waitForEvent("download");
   await page.getByRole("button", { name: "Salvar trabalho" }).click();
-  await (await pending).saveAs(saved);
+  await page.getByLabel("Nome do arquivo").fill("Projeto coordenado");
+  await page.getByRole("button", { name: "Baixar trabalho" }).click();
+  const download = await pending;
+  expect(download.suggestedFilename()).toBe("Projeto coordenado.ifcflow");
+  await download.saveAs(saved);
   const raw = await readFile(saved);
   const header = JSON.parse(raw.toString("utf8", 8, 8 + raw.readUInt32BE(4)));
-  expect(header.models[0].pose.anchor.some((coordinate: number) => Math.abs(coordinate) > .01)).toBe(true);
+  expect(
+    header.models[0].pose.anchor.some(
+      (coordinate: number) => Math.abs(coordinate) > 0.01,
+    ),
+  ).toBe(true);
   expect(header.settings.measurements).toHaveLength(1);
 
   await page.reload();
@@ -100,7 +122,7 @@ test("federação IFC, norte, posicionamento e restauração do trabalho", async
   await expect(page.locator(".model-list button")).toHaveCount(3, {
     timeout: 45_000,
   });
-  await expect(page.locator(".dimension:not(.live)")).toHaveCount(1);
+  await expect(page.locator(".dimension:not(.live)")).toHaveCount(1, { timeout: 15_000 });
   await expect(page.locator(".cut-badge")).toContainText("75%");
   expect(
     await toolbar.evaluate((element) => getComputedStyle(element).top),
@@ -128,4 +150,83 @@ test("federação IFC, norte, posicionamento e restauração do trabalho", async
   await expect(page.locator(".toast")).toContainText("Não foi possível abrir");
   await expect(page.locator(".model-list button")).toHaveCount(3);
   expect(errors).toEqual([]);
+});
+
+test("o IFC ativo muda pela árvore e a janela 3D seleciona apenas seus elementos", async ({
+  page,
+}) => {
+  await page.goto("http://localhost:3000");
+  const buffer = await readFile("tests/cube.ifc");
+  await page
+    .locator('input[accept=".ifc"]')
+    .setInputFiles(
+      ["A.ifc", "B.ifc"].map((name) => ({
+        name,
+        mimeType: "application/octet-stream",
+        buffer,
+      })),
+    );
+  const first = page.getByRole("button", { name: "Selecionar modelo A.ifc" });
+  const second = page.getByRole("button", { name: "Selecionar modelo B.ifc" });
+  await second.click({ timeout: 30_000 });
+  await page
+    .getByRole("button", { name: "Ocultar modelo", exact: true })
+    .click();
+  const canvas = (await page.locator(".viewport").boundingBox())!;
+  await page.mouse.click(
+    canvas.x + canvas.width / 2,
+    canvas.y + canvas.height / 2,
+  );
+  await expect(page.locator(".toast")).toContainText(
+    "ative o modelo na estrutura",
+  );
+  await expect(second).toHaveAttribute("aria-pressed", "true");
+  await first.click();
+  await page.mouse.click(
+    canvas.x + canvas.width / 2,
+    canvas.y + canvas.height / 2,
+  );
+  await expect(page.locator(".eyebrow")).toHaveText("ELEMENTO SELECIONADO");
+  await expect(first).toHaveAttribute("aria-pressed", "true");
+});
+
+test("MapConversion usa norte de grade apenas quando o EPSG é comum", async ({
+  page,
+}) => {
+  await page.goto("http://localhost:3000");
+  const source = await readFile("tests/millimeters.ifc", "utf8");
+  const fixture = (name: string, epsg: string, direction: string) => ({
+    name,
+    mimeType: "application/octet-stream",
+    buffer: Buffer.from(
+      source.replace(
+        "ENDSEC;\nEND-ISO",
+        `#400=IFCPROJECTEDCRS('EPSG:${epsg}',$,$,$,$,$,$);\n#401=IFCMAPCONVERSION(#10,#400,0.,0.,0.,${direction},1.);\nENDSEC;\nEND-ISO`,
+      ),
+    ),
+  });
+  await page.getByRole("button", { name: "Opções de importação" }).click();
+  await page
+    .getByRole("checkbox", { name: "Alinhar pelo norte do IFC" })
+    .check();
+  await page.getByRole("button", { name: "Opções de importação" }).click();
+  await page
+    .locator('input[accept=".ifc"]')
+    .setInputFiles([
+      fixture("Grade A.ifc", "31983", "1.,0."),
+      fixture("Grade B.ifc", "31983", "0.,1."),
+      fixture("Outra grade.ifc", "31982", "0.,1."),
+    ]);
+  const report = page.getByRole("dialog", { name: "Alinhamento dos nortes" });
+  const rows = report.getByRole("listitem");
+  await expect(rows.filter({ hasText: "Grade B.ifc" })).toContainText(
+    "Rotação aplicada de 90°",
+    { timeout: 30_000 },
+  );
+  await expect(rows.filter({ hasText: "Grade B.ifc" })).toContainText(
+    "EPSG:31983",
+  );
+  await expect(rows.filter({ hasText: "Outra grade.ifc" })).toContainText(
+    "Sem referência de norte compatível",
+  );
 });

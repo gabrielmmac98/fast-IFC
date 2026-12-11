@@ -1,3 +1,4 @@
+import type { NorthData } from "./north";
 import type { SerializedBVH } from "three-mesh-bvh";
 export type ElementData = {
   id: number;
@@ -29,9 +30,10 @@ export type ModelPose = {
 export type SceneModel = {
   id: string;
   file: File;
+  manualNorth?: number;
   pose: ModelPose;
   schema: string;
-  north: number | null;
+  north: NorthData;
   origin: Vec3;
   placements: number;
 };
@@ -39,7 +41,7 @@ export type StagedModel = {
   group: import("three").Group;
   elements: ElementData[];
   schema: string;
-  north: number | null;
+  north: NorthData;
   origin: Vec3;
   placements: number;
 };

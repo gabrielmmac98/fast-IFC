@@ -1,7 +1,7 @@
+import { readIfcNorth } from "./ifc-north";
 import {
   IfcAPI,
   IFCBUILDINGSTOREY,
-  IFCGEOMETRICREPRESENTATIONCONTEXT,
   IFCRELCONTAINEDINSPATIALSTRUCTURE,
 } from "web-ifc";
 import * as T from "three";
@@ -43,26 +43,15 @@ self.onmessage = async (e: MessageEvent<ArrayBuffer>) => {
     const schema = api.GetModelSchema(model),
       storeys = new Map<number, string>(),
       floors = new Map<number, string>();
-    let north: number | null = null;
-    const contexts = api.GetLineIDsWithType(
-      model,
-      IFCGEOMETRICREPRESENTATIONCONTEXT,
-    );
-    for (let i = 0; i < contexts.size(); i++) {
-      const ctx = api.GetLine(model, contexts.get(i));
-      if (
-        ctx.ContextType?.value?.toLowerCase() !== "model" ||
-        !ctx.TrueNorth?.value
-      )
-        continue;
-      const ratios = api.GetLine(model, ctx.TrueNorth.value)?.DirectionRatios;
-      const x = ratios?.[0]?.value ?? ratios?.[0],
-        y = ratios?.[1]?.value ?? ratios?.[1];
-      if (Number.isFinite(x) && Number.isFinite(y) && Math.hypot(x, y) > 0) {
-        // IFC +Y points toward viewer -Z.
-        north = T.MathUtils.radToDeg(Math.atan2(x, -y));
-        break;
-      }
+    let north: ReturnType<typeof readIfcNorth>;
+    try {
+      north = readIfcNorth(api, model);
+    } catch {
+      north = {
+        trueNorth: null,
+        gridNorth: null,
+        issue: "Não foi possível ler o norte do IFC",
+      };
     }
     const ids = api.GetLineIDsWithType(model, IFCBUILDINGSTOREY);
     for (let i = 0; i < ids.size(); i++) {

@@ -83,7 +83,7 @@ export class Viewer {
   grid: T.GridHelper;
   cutHelper: T.PlaneHelper;
   onView: (view: string) => void = () => {};
-  onModelPick: (id: string) => void = () => {};
+  activeModelId: string | null = null;
   onAnchorPick: (id: string | undefined, point: Vec3) => void = () => {};
   modelPoses = new Map<string, ModelPose>();
   nextIdOffset = 0;
@@ -223,7 +223,7 @@ export class Viewer {
       this.render();
     });
     this.renderer.domElement.addEventListener("dblclick", this.doubleClick);
-    this.demo();
+    this.fit();
     this.reindex();
     this.quality(this.profile);
   }
@@ -315,30 +315,6 @@ export class Viewer {
         });
     this.materials.add(material);
     return material;
-  }
-  box(
-    w: number,
-    h: number,
-    d: number,
-    x: number,
-    y: number,
-    z: number,
-    color: string,
-    floor: string,
-    type: string,
-    name?: string,
-  ) {
-    const mesh = new T.Mesh(
-      new T.BoxGeometry(w, h, d),
-      this.makeMaterial(false, 1, color),
-    );
-    mesh.userData = { floor, opacity: 1, color };
-    mesh.position.set(x, y, z);
-    const id = this.items.length + 1;
-    mesh.userData.itemID = id;
-    this.model.add(mesh);
-    this.items.push({ id, name: name || type, type, floor, mesh });
-    return mesh;
   }
   addBatch(group: T.Group, data: BatchData) {
     const geometry = new T.BufferGeometry();
@@ -481,10 +457,18 @@ export class Viewer {
   }
 
   transformModel(id: string, pose: ModelPose) {
-    this.modelPoses.set(id, pose);
-    const matrix = this.poseMatrix(pose);
+    this.transformModels(new Map([[id, pose]]), id);
+  }
+
+  transformModels(poses: Map<string, ModelPose>, selectedId: string | null) {
+    const matrices = new Map<string, T.Matrix4>();
+    for (const [id, pose] of poses) {
+      this.modelPoses.set(id, pose);
+      matrices.set(id, this.poseMatrix(pose));
+    }
     for (const mesh of this.model.children) {
-      if (mesh.userData.modelId !== id) continue;
+      const matrix = matrices.get(mesh.userData.modelId);
+      if (!matrix) continue;
       mesh.matrix.copy(matrix);
       mesh.matrixWorldNeedsUpdate = true;
       mesh.visible = this.meshVisible(mesh);
@@ -492,10 +476,13 @@ export class Viewer {
     this.cancelMeasure();
     for (const mark of this.marks) {
       const { data, start, end } = mark;
-      if (data.attachmentA?.modelId === id)
-        start.fromArray(data.attachmentA.point).applyMatrix4(matrix);
-      if (data.attachmentB?.modelId === id)
-        end.fromArray(data.attachmentB.point).applyMatrix4(matrix);
+      const a = data.attachmentA && matrices.get(data.attachmentA.modelId);
+      const b = data.attachmentB && matrices.get(data.attachmentB.modelId);
+      if (!a && !b) continue;
+      if (a && data.attachmentA)
+        start.fromArray(data.attachmentA.point).applyMatrix4(a);
+      if (b && data.attachmentB)
+        end.fromArray(data.attachmentB.point).applyMatrix4(b);
       const { dx, dy, dz } = projectMeasure(
         start,
         end,
@@ -514,7 +501,7 @@ export class Viewer {
       };
     }
     this.refreshModels(false);
-    this.highlightModel(id);
+    this.highlightModel(selectedId);
   }
 
   removeModel(id: string) {
@@ -620,156 +607,6 @@ export class Viewer {
     this.hidden.clear();
     this.pivot = null;
     this.onPivot("");
-  }
-  demo() {
-    this.clear();
-    const wall = "#e3e1d7",
-      slab = "#f6f3ea",
-      glass = "#597c7e",
-      frame = "#d0cfc5";
-    this.box(29, 0.3, 23, 0, -0.25, 0, "#c6c9bf", "Terreno", "Terreno");
-    this.box(22, 0.16, 16, 0, -0.03, 0, "#d9d9cb", "Terreno", "Pavimentação");
-    for (let floor = 0; floor < 4; floor++) {
-      let y = floor * 3.25;
-      let f = ["Térreo", "1º pavimento", "2º pavimento", "Cobertura"][floor];
-      this.box(20, 0.28, 12, 0, y, 0, slab, f, "Lajes", `Laje · ${f}`);
-      if (floor === 3) continue;
-      // masonry rear and sides
-      this.box(20, 2.95, 0.24, 0, y + 1.62, -5.8, wall, f, "Paredes");
-      this.box(0.26, 2.95, 11.5, -9.8, y + 1.62, 0, wall, f, "Paredes");
-      this.box(0.26, 2.95, 11.5, 9.8, y + 1.62, 0, wall, f, "Paredes");
-      for (let x = -8.8; x <= 9; x += 2.35) {
-        this.box(0.32, 3.1, 0.4, x, y + 1.65, 5.55, wall, f, "Pilares");
-        this.box(
-          1.96,
-          2.22,
-          0.1,
-          x + 1.12,
-          y + 1.55,
-          5.47,
-          glass,
-          f,
-          "Janelas",
-        );
-        this.box(
-          2.05,
-          0.14,
-          0.2,
-          x + 1.12,
-          y + 0.48,
-          5.6,
-          frame,
-          f,
-          "Esquadrias",
-        );
-        this.box(
-          0.08,
-          2.28,
-          0.15,
-          x + 1.12,
-          y + 1.55,
-          5.56,
-          frame,
-          f,
-          "Esquadrias",
-        );
-      }
-      this.box(20, 0.48, 0.35, 0, y + 2.98, 5.7, wall, f, "Vigas");
-      for (let z = -4.6; z < 4; z += 2.5) {
-        this.box(0.12, 1.9, 1.9, 9.96, y + 1.65, z, glass, f, "Janelas");
-        this.box(0.18, 0.08, 1.9, 10.03, y + 1.65, z, frame, f, "Esquadrias");
-        this.box(0.18, 2, 0.08, 10.03, y + 1.65, z, frame, f, "Esquadrias");
-      }
-      // balcony slab, railing and terracotta vertical screens
-      this.box(20.7, 0.22, 2.05, 0, y + 0.18, 6.1, slab, f, "Sacadas");
-      if (floor > 0) {
-        this.box(
-          20.6,
-          0.06,
-          0.06,
-          0,
-          y + 1.22,
-          7.03,
-          "#8b9792",
-          f,
-          "Guarda-corpos",
-        );
-        this.box(
-          20.6,
-          0.65,
-          0.035,
-          0,
-          y + 0.82,
-          7.03,
-          "#b3c5c0",
-          f,
-          "Guarda-corpos",
-        );
-        for (let x = -10; x <= 10; x += 2.5)
-          this.box(
-            0.045,
-            1.02,
-            0.05,
-            x,
-            y + 0.73,
-            7.03,
-            "#8b9792",
-            f,
-            "Guarda-corpos",
-          );
-      }
-      for (let x = -7.1; x < -3.9; x += 0.26)
-        this.box(0.1, 2.8, 0.32, x, y + 1.75, 6.4, "#a66f50", f, "Brises");
-      // interiors
-      for (let x = -5; x < 9; x += 5)
-        this.box(0.15, 2.7, 10, x, y + 1.5, -0.2, wall, f, "Paredes");
-    }
-    this.box(20.6, 0.5, 0.2, 0, 10.02, 5.95, slab, "Cobertura", "Platibandas");
-    this.box(0.2, 0.5, 12, -10.2, 10.02, 0, slab, "Cobertura", "Platibandas");
-    this.box(0.2, 0.5, 12, 10.2, 10.02, 0, slab, "Cobertura", "Platibandas");
-    this.box(20.6, 0.5, 0.2, 0, 10.02, -5.95, slab, "Cobertura", "Platibandas");
-    this.box(7, 0.12, 6, -4, 9.97, -1, "#a9b49b", "Cobertura", "Jardim");
-    this.box(
-      5.3,
-      1.1,
-      3,
-      5,
-      10.4,
-      -2,
-      "#deded3",
-      "Cobertura",
-      "Casa de máquinas",
-    );
-    for (const [x, z] of [
-      [-12, 6],
-      [-12, -5],
-      [12, -7],
-      [11, 8],
-    ]) {
-      this.box(1.7, 0.6, 1.7, x, 0.25, z, "#c7c9bb", "Terreno", "Jardineiras");
-      let leaf = new T.Mesh(
-        new T.IcosahedronGeometry(1.2, 1),
-        new T.MeshStandardMaterial({ color: "#819b70", roughness: 1 }),
-      );
-      leaf.scale.set(0.8, 1.35, 0.8);
-      leaf.position.set(x, 2, z);
-      this.model.add(leaf);
-      this.box(0.16, 1.6, 0.16, x, 0.8, z, "#97846d", "Terreno", "Paisagismo");
-    }
-    // entry steps
-    for (let i = 0; i < 3; i++)
-      this.box(
-        3.5,
-        0.15,
-        1.1,
-        4,
-        -0.04 - i * 0.08,
-        7.1 + i * 0.65,
-        "#dedfd4",
-        "Térreo",
-        "Escadas",
-      );
-    this.fit();
   }
   private updateBounds() {
     this.model.updateMatrixWorld(true);
@@ -1197,23 +1034,28 @@ export class Viewer {
     const modelId = hit.object.userData.modelId;
     if (this.mode === "anchor") {
       this.onAnchorPick(modelId, (this.snap(e)?.point ?? hit.point).toArray());
-    } else if (this.mode === "model") {
-      if (modelId) this.onModelPick(modelId);
     } else if (this.mode === "select") {
-      this.select(this.getItem(hit));
+      if (this.isActiveModel(hit)) this.select(this.getItem(hit));
+      else
+        this.onInfo(
+          "Para selecionar elementos desse IFC, ative o modelo na estrutura à esquerda.",
+        );
     }
   };
+  isActiveModel(hit: T.Intersection) {
+    return (
+      !this.activeModelId || hit.object.userData.modelId === this.activeModelId
+    );
+  }
+
   doubleClick = (e: MouseEvent) => {
     if (e.button !== 0) return;
-    if (!["select", "pan", "model"].includes(this.mode)) return;
+    if (!["select", "pan"].includes(this.mode)) return;
     const hit = this.pick(e);
-    if (!hit) return;
+    if (!hit || !this.isActiveModel(hit)) return;
     const item = this.getItem(hit);
     if (!item) return;
-    const box =
-      this.mode === "model" && item.modelId
-        ? this.modelBox(item.modelId)
-        : this.elementBox(item);
+    const box = this.elementBox(item);
     this.controls.target.copy(box.getCenter(new T.Vector3()));
     this.pivot = this.controls.target.clone();
     this.onPivot(item.name);

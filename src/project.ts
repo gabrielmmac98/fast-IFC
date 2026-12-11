@@ -38,6 +38,7 @@ const settings = z.object({
     .default("properties"),
   left: z.boolean().default(true),
   alignNorth: z.boolean().default(false),
+  northReference: z.string().nullable().default(null),
   importPosition: z.enum(["shared", "overlap"]).default("shared"),
   expanded: z.array(z.string()).default([]),
   toolbar: z
@@ -60,6 +61,7 @@ const manifest = z.object({
         id: z.string().min(1),
         name: z.string().regex(/\.ifc$/i),
         size: z.int().positive(),
+        manualNorth: z.number().optional(),
         pose: z.object({
           position: vector,
           anchor: vector,
@@ -80,7 +82,8 @@ export function writeProject(models: SceneModel[], settings: ProjectSettings) {
   const metadata = manifest.parse({
     version: 1,
     settings,
-    models: models.map(({ id, file, pose }) => ({
+    models: models.map(({ id, file, pose, manualNorth }) => ({
+      manualNorth,
       id,
       name: file.name,
       size: file.size,
