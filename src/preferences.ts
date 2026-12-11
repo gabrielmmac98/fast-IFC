@@ -7,13 +7,17 @@ export const renderProfiles = {
 export type RenderProfile = keyof typeof renderProfiles;
 export type Theme = "light" | "dark";
 
+export function savedPreference(key: string) {
+  return localStorage.getItem(`fast-ifc.${key}`) ?? localStorage.getItem(`ifc-flow.${key}`);
+}
+
 export function initialRenderProfile(): RenderProfile {
-  const saved = localStorage.getItem("ifc-flow.profile");
+  const saved = savedPreference("profile");
   return saved === "balanced" || saved === "high" ? saved : "eco";
 }
 
 export function initialTheme(): Theme {
-  const saved = localStorage.getItem("ifc-flow.theme");
+  const saved = savedPreference("theme");
   if (saved === "dark" || saved === "light") return saved;
   return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }

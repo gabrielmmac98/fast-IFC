@@ -11,7 +11,7 @@ import (
 func TestSaveUsesChosenPathAndOneTimeGrant(t *testing.T) {
 	const host = "127.0.0.1:32150"
 	saver := &projectSaver{host: host}
-	target := filepath.Join(t.TempDir(), "Obra coordenada.ifcflow")
+	target := filepath.Join(t.TempDir(), "Obra coordenada.fastifc")
 	valid := "IFCF0000fixture"
 	token, err := saver.authorize(target, int64(len(valid)))
 	if err != nil {
@@ -19,9 +19,9 @@ func TestSaveUsesChosenPathAndOneTimeGrant(t *testing.T) {
 	}
 
 	send := func(origin, body string) int {
-		request := httptest.NewRequest("POST", "http://"+host+"/__ifcflow_save", strings.NewReader(body))
+		request := httptest.NewRequest("POST", "http://"+host+"/__fastifc_save", strings.NewReader(body))
 		request.Header.Set("Origin", origin)
-		request.Header.Set("X-IFCFlow-Save", token)
+		request.Header.Set("X-FastIFC-Save", token)
 		response := httptest.NewRecorder()
 		saver.ServeHTTP(response, request)
 		return response.Code

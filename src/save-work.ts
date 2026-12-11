@@ -6,7 +6,7 @@ type SaveHandle = {
   }>;
 };
 type SaveWindow = Window & {
-  chooseIFCFlowSaveFile?: (name: string, size: number) => Promise<string>;
+  chooseFastIFCSaveFile?: (name: string, size: number) => Promise<string>;
   showSaveFilePicker?: (options: {
     suggestedName: string;
     types: { description: string; accept: Record<string, string[]> }[];
@@ -18,12 +18,12 @@ export async function saveWorkAs(
   name: string,
 ): Promise<"saved" | "cancelled" | "download"> {
   const target = window as SaveWindow;
-  if (target.chooseIFCFlowSaveFile) {
-    const token = await target.chooseIFCFlowSaveFile(name, file.size);
+  if (target.chooseFastIFCSaveFile) {
+    const token = await target.chooseFastIFCSaveFile(name, file.size);
     if (!token) return "cancelled";
-    const response = await fetch("/__ifcflow_save", {
+    const response = await fetch("/__fastifc_save", {
       method: "POST",
-      headers: { "X-IFCFlow-Save": token },
+      headers: { "X-FastIFC-Save": token },
       body: file,
     });
     if (!response.ok) throw new Error((await response.text()).trim());
@@ -35,8 +35,8 @@ export async function saveWorkAs(
       suggestedName: name,
       types: [
         {
-          description: "Trabalho IFC Flow",
-          accept: { "application/octet-stream": [".ifcflow"] },
+          description: "Trabalho Fast IFC",
+          accept: { "application/octet-stream": [".fastifc"] },
         },
       ],
     });
@@ -60,8 +60,8 @@ export async function saveWorkAs(
 }
 
 export function projectName(name: string) {
-  const safe = name.trim().replace(/[<>:"/\\|?*\p{Cc}]/gu, "_") || "Trabalho";
-  return /\.ifcflow$/i.test(safe) ? safe : `${safe}.ifcflow`;
+  const safe = name.replace(/\.ifcflow$/i, "").trim().replace(/[<>:"/\\|?*\p{Cc}]/gu, "_") || "Trabalho";
+  return /\.fastifc$/i.test(safe) ? safe : `${safe}.fastifc`;
 }
 
 export function downloadWork(file: Blob, name: string) {

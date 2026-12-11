@@ -457,6 +457,20 @@ export class Viewer {
     this.render();
   }
 
+  setModelColor(id: string, color?: string) {
+    for (const object of this.model.children) {
+      const mesh = object as T.Mesh;
+      if (!mesh.isMesh || mesh.userData.modelId !== id) continue;
+      mesh.userData.highlightColor = color;
+      const material = mesh.material as T.MeshLambertMaterial | T.MeshStandardMaterial;
+      material.color.set(color ?? 0xffffff);
+      material.vertexColors = !color && !!mesh.geometry.getAttribute("color");
+      material.needsUpdate = true;
+    }
+    this.scheduleSection();
+    this.render();
+  }
+
   transformModel(id: string, pose: ModelPose) {
     this.transformModels(new Map([[id, pose]]), id);
   }
@@ -1177,15 +1191,18 @@ export class Viewer {
   updateSection() {
     clearTimeout(this.sectionTimer);
     this.sectionTimer = 0;
+    this.disposeGroup(this.sectionLayer);
+    this.disposeGroup(this.sectionOutline);
+    this.model.updateMatrixWorld(true);
     this.section = buildSection(this.model.children, this.clipping);
-    const fill = this.section.fill;
-    if (fill.length) {
+    for (const { color, fill } of this.section.fills) {
+      if (!fill.length) continue;
       const geometry = new T.BufferGeometry().setAttribute(
         "position",
         new T.Float32BufferAttribute(fill, 3),
       );
       const material = new T.MeshBasicMaterial({
-        color: 0xb5aa91,
+        color: color ?? 0xb5aa91,
         side: T.DoubleSide,
         polygonOffset: true,
         polygonOffsetFactor: -1,
@@ -1396,7 +1413,7 @@ export class Viewer {
         const color =
           (old as T.MeshBasicMaterial).color?.clone() ?? new T.Color(0xffffff);
         o.material = this.makeMaterial(
-          !!o.geometry.getAttribute("color"),
+          !o.userData.highlightColor && !!o.geometry.getAttribute("color"),
           o.userData.opacity ?? 1,
           color,
         );

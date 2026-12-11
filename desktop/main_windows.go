@@ -21,7 +21,7 @@ func main() {
 	runtime.LockOSThread()
 	if err := run(); err != nil {
 		message, _ := windows.UTF16PtrFromString(err.Error())
-		title, _ := windows.UTF16PtrFromString("IFC Flow")
+		title, _ := windows.UTF16PtrFromString("Fast IFC")
 		messageBox := windows.NewLazySystemDLL("user32.dll").NewProc("MessageBoxW")
 		messageBox.Call(0, uintptr(unsafe.Pointer(message)), uintptr(unsafe.Pointer(title)), 0x10)
 		os.Exit(1)
@@ -31,20 +31,20 @@ func main() {
 func run() error {
 	version, err := webviewloader.GetInstalledVersion()
 	if err != nil || version == "" {
-		return errors.New("Instale o Microsoft Edge WebView2 Runtime e abra o IFC Flow novamente. O instalador está em https://aka.ms/webview2.")
+		return errors.New("Instale o Microsoft Edge WebView2 Runtime e abra o Fast IFC novamente. O instalador está em https://aka.ms/webview2.")
 	}
 
 	cache, err := os.UserCacheDir()
 	if err != nil {
-		return errors.New("Não foi possível acessar a pasta de dados do IFC Flow.")
+		return errors.New("Não foi possível acessar a pasta de dados do Fast IFC.")
 	}
 	listener, err := net.Listen("tcp4", address)
 	if err != nil {
-		return errors.New("O IFC Flow não conseguiu reservar a porta local 32150. Feche outra instância do aplicativo, se houver, e tente novamente.")
+		return errors.New("O Fast IFC não conseguiu reservar a porta local 32150. Feche outra instância do aplicativo, se houver, e tente novamente.")
 	}
 	saver := &projectSaver{host: address}
 	mux := http.NewServeMux()
-	mux.Handle("/__ifcflow_save", saver)
+	mux.Handle("/__fastifc_save", saver)
 	mux.Handle("/", appHandler(address))
 	server := &http.Server{
 		Handler:           mux,
@@ -54,18 +54,18 @@ func run() error {
 	go server.Serve(listener)
 
 	window := webview.NewWithOptions(webview.WebViewOptions{
-		DataPath:  filepath.Join(cache, "IFC Flow", "WebView2"),
+		DataPath:  filepath.Join(cache, "Fast IFC", "WebView2"),
 		AutoFocus: true,
 		WindowOptions: webview.WindowOptions{
-			Title: "IFC Flow", Width: 1200, Height: 780, IconId: 2,
+			Title: "Fast IFC", Width: 1200, Height: 780, IconId: 2,
 		},
 	})
 	if window == nil {
-		return errors.New("Não foi possível iniciar a janela do IFC Flow. Confira a instalação do WebView2.")
+		return errors.New("Não foi possível iniciar a janela do Fast IFC. Confira a instalação do WebView2.")
 	}
 	defer window.Destroy()
 	window.SetSize(820, 620, webview.HintMin)
-	if err := window.Bind("chooseIFCFlowSaveFile", func(name string, size int64) (string, error) {
+	if err := window.Bind("chooseFastIFCSaveFile", func(name string, size int64) (string, error) {
 		path, err := chooseProjectFile(uintptr(window.Window()), name)
 		if path == "" || err != nil {
 			return "", err

@@ -6,6 +6,7 @@ export type Section = {
   segments: Segment[];
   corners: T.Vector3[];
   fill: number[];
+  fills: { color?: string; fill: number[] }[];
 };
 const tolerance = 1e-5;
 const pointKey = (p: T.Vector3) =>
@@ -136,7 +137,7 @@ function closeSection(
 }
 
 export function buildSection(meshes: T.Object3D[], plane: T.Plane): Section {
-  const result: Section = { segments: [], corners: [], fill: [] };
+  const result: Section = { segments: [], corners: [], fill: [], fills: [] };
   const u = new T.Vector3()
     .crossVectors(
       plane.normal,
@@ -146,7 +147,7 @@ export function buildSection(meshes: T.Object3D[], plane: T.Plane): Section {
     )
     .normalize();
   const v = plane.normal.clone().cross(u);
-  const elements = new Map<number | T.Mesh, Segment[]>();
+  const elements = new Map<string | T.Mesh, { segments: Segment[]; color?: string }>();
   for (const object of meshes) {
     const mesh = object as T.Mesh;
     if (!mesh.isMesh || !mesh.visible) continue;
@@ -166,9 +167,10 @@ export function buildSection(meshes: T.Object3D[], plane: T.Plane): Section {
         (mesh.userData.ids
           ? mesh.userData.ids[index] + (mesh.userData.idOffset ?? 0)
           : mesh.userData.itemID) ?? mesh;
-      const list = elements.get(id);
-      if (list) list.push(segment);
-      else elements.set(id, [segment]);
+      const key = typeof id === "number" ? JSON.stringify([mesh.userData.modelId, id]) : id;
+      const list = elements.get(key);
+      if (list) list.segments.push(segment);
+      else elements.set(key, { segments: [segment], color: mesh.userData.highlightColor });
     };
     const tree = geometry.boundsTree as MeshBVH | undefined;
     if (tree) {
@@ -188,7 +190,14 @@ export function buildSection(meshes: T.Object3D[], plane: T.Plane): Section {
       }
     }
   }
-  for (const segments of elements.values())
+  const fills = new Map<string | undefined, number[]>();
+  for (const { segments, color } of elements.values()) {
+    const start = result.fill.length;
     closeSection(segments, u, v, result);
+    const fill = fills.get(color) ?? [];
+    for (let i = start; i < result.fill.length; i++) fill.push(result.fill[i]);
+    fills.set(color, fill);
+  }
+  result.fills = [...fills].map(([color, fill]) => ({ color, fill }));
   return result;
 }

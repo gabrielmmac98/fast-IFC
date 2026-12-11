@@ -18,7 +18,7 @@ func TestEmbeddedViewer(t *testing.T) {
 		if path == "/web-ifc.wasm" && (res.Header().Get("Content-Type") != "application/wasm" || !strings.HasPrefix(res.Body.String(), "\x00asm")) {
 			t.Fatal("leitor WebAssembly com conteúdo ou MIME inválido")
 		}
-		if path == "/" && (!strings.Contains(res.Body.String(), "IFC Flow") || strings.Contains(res.Body.String(), "https://")) {
+		if path == "/" && (!strings.Contains(res.Body.String(), "Fast IFC") || strings.Contains(res.Body.String(), "https://")) {
 			t.Fatal("HTML da distribuição incompleto ou dependente de recursos externos")
 		}
 	}

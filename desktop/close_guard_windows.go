@@ -24,7 +24,7 @@ func installCloseGuard(window webview.WebView) error {
 	callback = windows.NewCallback(func(handle uintptr, msg uint32, wParam, lParam, id, ref uintptr) uintptr {
 		if msg == wmClose && ready && !approved {
 			window.Dispatch(func() {
-				window.Eval(`window.dispatchEvent(new Event("ifcflow-close-request"))`)
+				window.Eval(`window.dispatchEvent(new Event("fastifc-close-request"))`)
 			})
 			return 0
 		}
@@ -35,10 +35,10 @@ func installCloseGuard(window webview.WebView) error {
 		return result
 	})
 
-	if err := window.Bind("ifcFlowWindowReady", func() { ready = true }); err != nil {
+	if err := window.Bind("fastIFCWindowReady", func() { ready = true }); err != nil {
 		return err
 	}
-	if err := window.Bind("ifcFlowApproveClose", func() {
+	if err := window.Bind("fastIFCApproveClose", func() {
 		approved = true
 		postMessage.Call(hwnd, wmClose, 0, 0)
 	}); err != nil {

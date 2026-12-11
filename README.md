@@ -1,4 +1,4 @@
-# IFC Flow 2.4.2
+# Fast IFC 2.5.0
 
 Visualizador IFC em português com importação local, cortes orientados por faces e cotas com snap. React, Three.js, three-mesh-bvh e web-ifc (WebAssembly).
 
@@ -13,13 +13,13 @@ Porta 3000. `npm run build` gera `dist/`, que deve ser servido por HTTP junto co
 
 ## Aplicativo Windows
 
-Abra `IFC-Flow-2.4.2-Windows-x64.exe` no Windows 10/11 de 64 bits. O executável é portátil e inclui o visualizador e o leitor IFC. Usa o Microsoft Edge WebView2 Runtime em uma janela própria e funciona offline com o runtime instalado. Se precisar instalar o runtime, use o [instalador oficial da Microsoft](https://aka.ms/webview2). O executável não tem assinatura Authenticode.
+Abra `Fast-IFC-2.5.0-Windows-x64.exe` no Windows 10/11 de 64 bits. O executável é portátil e inclui o visualizador e o leitor IFC. Usa o Microsoft Edge WebView2 Runtime em uma janela própria e funciona offline com o runtime instalado. Se precisar instalar o runtime, use o [instalador oficial da Microsoft](https://aka.ms/webview2). O executável não tem assinatura Authenticode.
 
-Para compilar, instale Node.js 22.12+ e Go 1.25+, depois execute `npm ci` e `npm run package:windows`. O pacote é gerado em `delivery/IFC-Flow-2.4.2-Windows-x64.exe`. O comando aceita compilação cruzada no Linux. O visualizador embutido é servido em `127.0.0.1:32150` somente enquanto a janela está aberta, para o worker IFC e o WebAssembly compartilharem a origem. O perfil do WebView2 fica na pasta local de cache do usuário.
+Para compilar, instale Node.js 22.12+ e Go 1.25+, depois execute `npm ci` e `npm run package:windows`. O pacote é gerado em `delivery/Fast-IFC-2.5.0-Windows-x64.exe`. O comando aceita compilação cruzada no Linux. O visualizador embutido é servido em `127.0.0.1:32150` somente enquanto a janela está aberta, para o worker IFC e o WebAssembly compartilharem a origem. O perfil do WebView2 fica na pasta local de cache do usuário.
 
 ## Versão local
 
-`npm run package:local` prepara `delivery/IFC-Flow-Local-v2.4.2/`. Requer Node.js 22+ no computador do usuário, mas não requer instalar dependências, internet nem login. Extraia para uma pasta nova, feche o terminal da versão anterior e execute `Iniciar-Windows.bat`. No macOS/Linux, execute `node iniciar.mjs` na pasta extraída.
+`npm run package:local` prepara `delivery/Fast-IFC-Local-v2.5.0/`. Requer Node.js 22+ no computador do usuário, mas não requer instalar dependências, internet nem login. Extraia para uma pasta nova, feche o terminal da versão anterior e execute `Iniciar-Windows.bat`. No macOS/Linux, execute `node iniciar.mjs` na pasta extraída.
 
 O servidor usa somente módulos internos do Node.js e escuta em `127.0.0.1`. Abre o navegador automaticamente na porta 3210, ou numa porta livre até 3220. Mantenha o terminal aberto durante o uso; feche-o para encerrar. O pacote remove fontes externas e inclui as licenças das bibliotecas.
 
@@ -37,7 +37,9 @@ A árvore à esquerda ativa a edificação inteira. Na vista 3D, o clique seleci
 
 **Novo trabalho** abre uma cena vazia. Se houver alterações pendentes, você pode salvar o trabalho atual, descartar as alterações ou cancelar.
 
-O arquivo `.ifcflow` inclui os IFCs originais, posições, rotações, âncoras, visibilidade, câmera, cortes, cotas e preferências. **Salvar trabalho** abre a janela nativa **Salvar como** no Windows para escolher pasta e nome, com confirmação em caso de substituição. No navegador, usa o seletor de arquivos quando disponível. Nos demais navegadores, o aplicativo pede o nome e a pasta segue as preferências do navegador. Ao fechar a janela Windows com alterações pendentes, escolha **Salvar e sair**, **Sair sem salvar** ou **Cancelar**. Cancelar o seletor de arquivos mantém a janela aberta.
+Trabalhos antigos com extensão `.ifcflow` continuam podendo ser abertos; novos trabalhos são salvos como `.fastifc`.
+
+O arquivo `.fastifc` inclui os IFCs originais, posições, rotações, âncoras, visibilidade, cores de destaque por modelo, câmera, cortes, cotas e preferências. **Salvar trabalho** abre a janela nativa **Salvar como** no Windows para escolher pasta e nome, com confirmação em caso de substituição. No navegador, usa o seletor de arquivos quando disponível. Nos demais navegadores, o aplicativo pede o nome e a pasta segue as preferências do navegador. Ao fechar a janela Windows com alterações pendentes, escolha **Salvar e sair**, **Sair sem salvar** ou **Cancelar**. Cancelar o seletor de arquivos mantém a janela aberta.
 
 As cotas livres com pontos sobre elementos acompanham esses pontos ao mover o IFC. Cotas projetadas e pontos de corte permanecem no referencial da cena. Arraste a barra pela alça lateral ou use as setas com a alça em foco. Um duplo clique na alça repõe a posição inicial.
 
@@ -83,3 +85,9 @@ Sem telemetria ou upload de modelos. A versão de desenvolvimento usa Google Fon
 Os testes cobrem importação IFC2x3/IFC4, conversão de milímetros, arquivo inválido, navegação, pivô, visibilidade, snap de vértice/aresta e exclusão de diagonais, projeções em referencial girado, cotas na tela, exportação PNG, corte por face inclinada, alinhamento, diferença de resolução e agrupamento em menos de 100 chamadas de desenho. O teste sintético resultou em 40 grupos e 41 chamadas, sem seleção nem plano ativo; isso não constitui um benchmark de desempenho de um prédio real.
 
 `npm run test:local` recompila o pacote e verifica importação, cotas e corte no servidor local com requisições externas bloqueadas. As amostras não foram exportadas pelos três softwares comerciais; o IFC mostrado pelo usuário não está disponível neste workspace.
+
+### Destaque por disciplina
+
+Selecione um IFC na lista de modelos e, no painel do modelo, use **Destacar IFC** para escolher qualquer cor. **Aplicar cor** ativa a cor exibida no seletor; alterações no seletor são aplicadas imediatamente apenas ao modelo selecionado. É possível manter, por exemplo, estrutural vermelho, hidráulico azul e arquitetônico amarelo. A lista mostra uma amostra das cores ativas.
+
+O preenchimento do corte acompanha a cor de cada modelo destacado, inclusive ao cortar vários IFCs simultaneamente. Modelos sem destaque mantêm o preenchimento padrão. **Restaurar cores IFC** recupera as cores originais do modelo. Destaques são preservados ao mudar o perfil de renderização e ao salvar/reabrir o trabalho.

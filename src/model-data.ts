@@ -31,6 +31,7 @@ export type SceneModel = {
   id: string;
   file: File;
   manualNorth?: number;
+  color?: string;
   pose: ModelPose;
   schema: string;
   north: NorthData;

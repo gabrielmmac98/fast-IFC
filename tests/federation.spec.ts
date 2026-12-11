@@ -12,7 +12,7 @@ test("federação IFC, norte, posicionamento e restauração do trabalho", async
   });
   await page.goto("http://localhost:3000");
   const input = page.locator('input[accept=".ifc"]');
-  const projectInput = page.locator('input[accept=".ifcflow"]');
+  const projectInput = page.locator('input[accept=".fastifc,.ifcflow"]');
   const source = await readFile("tests/cube.ifc", "utf8");
   const withNorth = (name: string, direction: string) => ({
     name,
@@ -84,6 +84,14 @@ test("federação IFC, norte, posicionamento e restauração do trabalho", async
     "10",
   );
 
+  await page.getByLabel("Cor do modelo", { exact: true }).fill("#0000ff");
+  await page.getByRole("button", { name: "Selecionar modelo A.ifc", exact: true }).click();
+  await page.getByRole("button", { name: "Aplicar cor", exact: true }).click();
+  await page.getByRole("button", { name: "Restaurar cores IFC" }).click();
+  await expect(page.locator(".model-color-swatch")).toHaveCount(1);
+  await page.getByRole("button", { name: "Aplicar cor", exact: true }).click();
+  await expect(page.locator(".model-color-swatch")).toHaveCount(2);
+
   const grip = page.getByRole("button", { name: "Mover barra de ferramentas" });
   const toolbar = page.locator(".floating-toolbar");
   const originalGrip = (await grip.boundingBox())!;
@@ -100,13 +108,14 @@ test("federação IFC, norte, posicionamento e restauração do trabalho", async
   await page.getByRole("button", { name: "Planos de corte (C)" }).click();
   await page.getByRole("switch").click();
   await page.getByRole("slider", { name: "Posição do corte" }).fill("75");
-  const saved = info.outputPath("trabalho.ifcflow");
+  await page.screenshot({ path: "screenshot-model-colors.png" });
+  const saved = info.outputPath("trabalho.fastifc");
   const pending = page.waitForEvent("download");
   await page.getByRole("button", { name: "Salvar trabalho" }).click();
   await page.getByLabel("Nome do arquivo").fill("Projeto coordenado");
   await page.getByRole("button", { name: "Baixar trabalho" }).click();
   const download = await pending;
-  expect(download.suggestedFilename()).toBe("Projeto coordenado.ifcflow");
+  expect(download.suggestedFilename()).toBe("Projeto coordenado.fastifc");
   await download.saveAs(saved);
   const raw = await readFile(saved);
   const header = JSON.parse(raw.toString("utf8", 8, 8 + raw.readUInt32BE(4)));
@@ -116,26 +125,26 @@ test("federação IFC, norte, posicionamento e restauração do trabalho", async
     ),
   ).toBe(true);
   expect(header.settings.measurements).toHaveLength(1);
+  expect(header.models.map((m) => m.color)).toEqual(["#ff0000", "#0000ff", undefined]);
 
   await page.reload();
-  await projectInput.setInputFiles(saved);
+  // Legacy extension remains accepted after the product rename.
+  await projectInput.setInputFiles({ name: "legado.ifcflow", mimeType: "application/octet-stream", buffer: raw });
   await expect(page.locator(".model-list button")).toHaveCount(3, {
     timeout: 45_000,
   });
   await expect(page.locator(".dimension:not(.live)")).toHaveCount(1, { timeout: 15_000 });
   await expect(page.locator(".cut-badge")).toContainText("75%");
+  await expect(page.locator(".model-color-swatch")).toHaveCount(2);
   expect(
     await toolbar.evaluate((element) => getComputedStyle(element).top),
   ).toBe(originalTop);
   await page
     .getByRole("button", { name: "Selecionar modelo B.ifc", exact: true })
     .click();
-  await expect(page.getByRole("spinbutton", { name: "Posição X" })).toHaveValue(
-    "10",
-  );
-  await expect(
-    page.getByRole("spinbutton", { name: "Rotação do modelo" }),
-  ).toHaveValue("90");
+  await expect(page.getByLabel("Cor do modelo", { exact: true })).toHaveValue("#0000ff");
+  await expect(page.getByRole("spinbutton", { name: "Posição X" })).toHaveValue("10");
+  await expect(page.getByRole("spinbutton", { name: "Rotação do modelo" })).toHaveValue("90");
   await page
     .getByRole("button", { name: "Ocultar modelo", exact: true })
     .click();
@@ -143,7 +152,7 @@ test("federação IFC, norte, posicionamento e restauração do trabalho", async
     page.getByRole("button", { name: "Mostrar modelo", exact: true }),
   ).toBeVisible();
   await projectInput.setInputFiles({
-    name: "danificado.ifcflow",
+    name: "danificado.fastifc",
     mimeType: "application/octet-stream",
     buffer: Buffer.from("inválido"),
   });

@@ -7,18 +7,18 @@ test("a janela aprova o fechamento após cancelar, descartar ou salvar explicita
     Object.assign(window, {
       closeCount: 0,
       pickerResult: "",
-      ifcFlowWindowReady: async () => {},
-      ifcFlowApproveClose: async () => {
+      fastIFCWindowReady: async () => {},
+      fastIFCApproveClose: async () => {
         (window as any).closeCount++;
       },
-      chooseIFCFlowSaveFile: async (_name: string) =>
+      chooseFastIFCSaveFile: async (_name: string) =>
         (window as any).pickerResult,
     });
   });
   await page.goto("http://localhost:3000");
   const close = () =>
     page.evaluate(() =>
-      window.dispatchEvent(new Event("ifcflow-close-request")),
+      window.dispatchEvent(new Event("fastifc-close-request")),
     );
   const count = () => page.evaluate(() => (window as any).closeCount as number);
   await close();
@@ -45,8 +45,8 @@ test("a janela aprova o fechamento após cancelar, descartar ou salvar explicita
   await expect.poll(count).toBe(2);
   await dialog.getByRole("button", { name: "Cancelar" }).click();
 
-  await page.route("**/__ifcflow_save", (route) => {
-    expect(route.request().headers()["x-ifcflow-save"]).toBe("selected-file");
+  await page.route("**/__fastifc_save", (route) => {
+    expect(route.request().headers()["x-fastifc-save"]).toBe("selected-file");
     expect(route.request().postDataBuffer()?.subarray(0, 4).toString()).toBe(
       "IFCF",
     );
@@ -98,7 +98,7 @@ test("Novo trabalho preserva a cena ao cancelar e limpa após salvar ou descarta
   await dialog.getByRole("button", { name: "Salvar e iniciar novo" }).click();
   const download = page.waitForEvent("download");
   await saveDialog.getByRole("button", { name: "Baixar trabalho" }).click();
-  expect((await download).suggestedFilename()).toBe("cube.ifcflow");
+  expect((await download).suggestedFilename()).toBe("cube.fastifc");
   await expect(page.getByText("Nenhum modelo aberto")).toBeVisible();
   await expect(dialog).toHaveCount(0);
 

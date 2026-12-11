@@ -6,6 +6,7 @@ import type { ModelPose, SceneModel, Vec3 } from "./model-data";
 export function ModelPlacement({
   model,
   onChange,
+  onColor,
   onAnchor,
   onMove,
   onFocus,
@@ -16,6 +17,7 @@ export function ModelPlacement({
 }: {
   model: SceneModel;
   onChange: (pose: ModelPose) => void;
+  onColor: (color?: string) => void;
   onAnchor: () => void;
   onMove: () => void;
   onRemove: () => void;
@@ -37,6 +39,19 @@ export function ModelPlacement({
       <h2>Posicionamento do modelo</h2>
       <p title={model.file.name}>{model.file.name}</p>
       <small>{northLabel(model)}</small>
+      <fieldset className="model-highlight">
+        <legend>Destacar IFC</legend>
+        <p>Escolha a cor deste modelo. O preenchimento dos cortes usa a mesma cor.</p>
+        <label>
+          Cor do modelo
+          <input type="color" aria-label="Cor do modelo" value={model.color ?? "#ff0000"}
+            onChange={(event) => onColor(event.target.value)} />
+        </label>
+        <div className="placement-actions">
+          <button className="button light" onClick={() => onColor(model.color ?? "#ff0000")}>Aplicar cor</button>
+          <button className="button light" disabled={!model.color} onClick={() => onColor(undefined)}>Restaurar cores IFC</button>
+        </div>
+      </fieldset>
       <div className="placement-actions">
         <button
           className="button light"

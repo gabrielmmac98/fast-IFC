@@ -30,12 +30,12 @@ const server = createServer(async (req, res) => {
 });
 server.on('error', err => {
   if (err.code === 'EADDRINUSE' && port < 3220) { server.listen(++port, '127.0.0.1'); return; }
-  console.error('Nao foi possivel iniciar o IFC Flow:', err.message);
+  console.error('Nao foi possivel iniciar o Fast IFC:', err.message);
   process.exit(1);
 });
 server.once('listening', () => {
   const url = `http://127.0.0.1:${port}`;
-  console.log(`\nIFC Flow pronto: ${url}\n\nSe o navegador nao abrir, copie o endereco acima.\nMantenha esta janela aberta durante o uso.\nPara encerrar, pressione Ctrl+C ou feche esta janela.\n`);
+  console.log(`\nFast IFC pronto: ${url}\n\nSe o navegador nao abrir, copie o endereco acima.\nMantenha esta janela aberta durante o uso.\nPara encerrar, pressione Ctrl+C ou feche esta janela.\n`);
   if (!process.argv.includes('--no-open')) {
     const command = process.platform === 'win32' ? 'rundll32.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open';
     const args = process.platform === 'win32' ? ['url.dll,FileProtocolHandler', url] : [url];

@@ -45,7 +45,7 @@ func (s *projectSaver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Solicitação de salvamento inválida.", http.StatusForbidden)
 		return
 	}
-	token := r.Header.Get("X-IFCFlow-Save")
+	token := r.Header.Get("X-FastIFC-Save")
 	s.mu.Lock()
 	grant := s.pending
 	valid := token != "" && token == grant.token && time.Now().Before(grant.expires)
@@ -73,7 +73,7 @@ func writeProjectFile(path string, size int64, body io.Reader) error {
 	if _, err := io.ReadFull(body, signature[:]); err != nil || string(signature[:]) != "IFCF" {
 		return errors.New("assinatura de arquivo inválida")
 	}
-	file, err := os.CreateTemp(filepath.Dir(path), ".ifcflow-*")
+	file, err := os.CreateTemp(filepath.Dir(path), ".fastifc-*")
 	if err != nil {
 		return err
 	}

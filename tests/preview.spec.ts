@@ -6,7 +6,7 @@ test('aceita o domínio da prévia e mantém outros domínios bloqueados', async
   };
   const page = await request.get('http://localhost:3000/', { headers });
   expect(page.status()).toBe(200);
-  expect(await page.text()).toContain('IFC Flow');
+  expect(await page.text()).toContain('Fast IFC');
 
   const wasm = await request.get('http://localhost:3000/web-ifc.wasm', { headers });
   expect(wasm.status()).toBe(200);

@@ -74,8 +74,8 @@ import type { Constraint } from "./precision";
 type Measure = Measurement;
 type WorkAction = "exit" | "new";
 type DesktopWindow = Window & {
-  ifcFlowWindowReady?: () => Promise<void>;
-  ifcFlowApproveClose?: () => Promise<void>;
+  fastIFCWindowReady?: () => Promise<void>;
+  fastIFCApproveClose?: () => Promise<void>;
 };
 
 export default function App() {
@@ -132,7 +132,7 @@ export default function App() {
     "source" | "target" | "north-start" | "north-end" | null
   >(null);
   const [alignNorth, setAlignNorth] = useState(
-    () => localStorage.getItem("ifc-flow.align-north") === "true",
+    () => (localStorage.getItem("fast-ifc.align-north") ?? localStorage.getItem("ifc-flow.align-north")) === "true",
   );
   const [pointAlignment, setPointAlignment] = useState<{
     sourceId: string;
@@ -192,11 +192,11 @@ export default function App() {
   }, []);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    localStorage.setItem("ifc-flow.theme", theme);
+    localStorage.setItem("fast-ifc.theme", theme);
     viewer.current?.setTheme(theme);
   }, [theme]);
   useEffect(() => {
-    localStorage.setItem("ifc-flow.profile", profile);
+    localStorage.setItem("fast-ifc.profile", profile);
     viewer.current?.quality(profile);
   }, [profile]);
   useEffect(() => {
@@ -249,7 +249,7 @@ export default function App() {
     chooseNorthReference(models) ??
     models[0];
   useEffect(() => {
-    localStorage.setItem("ifc-flow.align-north", String(alignNorth));
+    localStorage.setItem("fast-ifc.align-north", String(alignNorth));
   }, [alignNorth]);
   const chooseModel = (id: string) => {
     setPointAlignment(null);
@@ -393,7 +393,7 @@ export default function App() {
 
   function signature(settings: ProjectSettings) {
     return JSON.stringify([
-      models.map((model) => [model.id, model.pose, model.manualNorth]),
+      models.map((model) => [model.id, model.pose, model.manualNorth, model.color]),
       settings,
     ]);
   }
@@ -420,20 +420,20 @@ export default function App() {
         setNorthReport(false);
         setPendingAction("exit");
       } else {
-        void desktop.ifcFlowApproveClose?.();
+        void desktop.fastIFCApproveClose?.();
       }
     };
     const beforeUnload = (event: BeforeUnloadEvent) => {
-      if (!desktop.ifcFlowApproveClose && closeCheck.current()) {
+      if (!desktop.fastIFCApproveClose && closeCheck.current()) {
         event.preventDefault();
         event.returnValue = "";
       }
     };
-    window.addEventListener("ifcflow-close-request", onClose);
+    window.addEventListener("fastifc-close-request", onClose);
     window.addEventListener("beforeunload", beforeUnload);
-    void desktop.ifcFlowWindowReady?.().catch(() => {});
+    void desktop.fastIFCWindowReady?.().catch(() => {});
     return () => {
-      window.removeEventListener("ifcflow-close-request", onClose);
+      window.removeEventListener("fastifc-close-request", onClose);
       window.removeEventListener("beforeunload", beforeUnload);
     };
   }, []);
@@ -545,6 +545,7 @@ export default function App() {
           schema: model.schema,
           north: model.north,
           manualNorth: restored?.manualNorth,
+          color: restored?.color,
           origin: model.origin,
           placements: model.placements,
         };
@@ -584,8 +585,10 @@ export default function App() {
         setExpanded([]);
       }
       if (project) v.hidden = new Set(project.settings.hidden);
-      for (const [index, model] of additions.entries())
+      for (const [index, model] of additions.entries()) {
         v.appendModel(model.id, staged[index], model.pose);
+        if (model.color) v.setModelColor(model.id, model.color);
+      }
       next.push(...additions);
       v.refreshModels(true);
       if (project) {
@@ -746,7 +749,7 @@ export default function App() {
 
   function completeWorkAction(action: WorkAction) {
     if (action === "new") resetWork();
-    else void (window as DesktopWindow).ifcFlowApproveClose?.();
+    else void (window as DesktopWindow).fastIFCApproveClose?.();
   }
 
   function startNewWork() {
@@ -907,12 +910,12 @@ export default function App() {
   return (
     <div className="app">
       <header className="header">
-        <a className="brand" href="/" aria-label="IFC Flow início">
+        <a className="brand" href="/" aria-label="Fast IFC início">
           <span className="brand-icon">
             <Box size={23} strokeWidth={1.6} />
           </span>
           <span>
-            ifc<span className="brand-light">flow</span>
+            Fast <span className="brand-light">IFC</span>
             <i>•</i>
           </span>
         </a>
@@ -1000,7 +1003,7 @@ export default function App() {
           <input
             ref={projectInput}
             type="file"
-            accept=".ifcflow"
+            accept=".fastifc,.ifcflow"
             hidden
             onChange={(e) => {
               const file = e.target.files?.[0];
@@ -1104,6 +1107,7 @@ export default function App() {
                     <EyeOff size={15} />
                   )}
                   <span title={model.file.name}>{model.file.name}</span>
+                  {model.color && <i className="model-color-swatch" style={{ background: model.color }} aria-label={`Destaque ${model.color}`} />}
                 </button>
               ))}
             </div>
@@ -1198,7 +1202,7 @@ export default function App() {
             const files = Array.from(e.dataTransfer.files);
             void load(
               files,
-              files.length === 1 && /\.ifcflow$/i.test(files[0].name),
+              files.length === 1 && /\.(fastifc|ifcflow)$/i.test(files[0].name),
             );
           }}
         >
@@ -1631,6 +1635,12 @@ export default function App() {
                 <ModelPlacement
                   key={activeModel.id}
                   model={activeModel}
+                  onColor={(color) => {
+                    viewer.current?.setModelColor(activeModel.id, color);
+                    setModels((old) => old.map((model) =>
+                      model.id === activeModel.id ? { ...model, color } : model,
+                    ));
+                  }}
                   picking={mode === "anchor" ? picking : null}
                   onChange={(pose) => applyPose(activeModel.id, pose)}
                   onAnchor={() => {
@@ -2075,7 +2085,7 @@ export default function App() {
             <Keyboard size={14} />
             Atalhos
           </span>
-          <b>v2.4.2</b>
+          <b>v2.5.0</b>
         </div>
       </footer>
       {toast && (

@@ -1,4 +1,4 @@
-module ifc-flow/desktop
+module fast-ifc/desktop
 
 go 1.25.0
 

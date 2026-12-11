@@ -42,13 +42,13 @@ func chooseProjectFile(owner uintptr, suggested string) (string, error) {
 		return r
 	}, name)
 	if name == "." || name == "" {
-		name = "Trabalho.ifcflow"
+		name = "Trabalho.fastifc"
 	}
 	buffer := make([]uint16, 32768)
 	copy(buffer[:len(buffer)-1], utf16.Encode([]rune(name)))
-	filter := utf16.Encode([]rune("Trabalho IFC Flow (*.ifcflow)\x00*.ifcflow\x00\x00"))
+	filter := utf16.Encode([]rune("Trabalho Fast IFC (*.fastifc)\x00*.fastifc\x00\x00"))
 	title, _ := windows.UTF16PtrFromString("Salvar trabalho como")
-	ext, _ := windows.UTF16PtrFromString("ifcflow")
+	ext, _ := windows.UTF16PtrFromString("fastifc")
 	opts := openFileName{
 		owner: owner, filter: &filter[0], filterIndex: 1, file: &buffer[0],
 		maxFile: uint32(len(buffer)), title: title, defaultExt: ext,
@@ -64,8 +64,8 @@ func chooseProjectFile(owner uintptr, suggested string) (string, error) {
 		return "", errors.New("Não foi possível abrir a janela Salvar como.")
 	}
 	path := windows.UTF16ToString(buffer)
-	if !strings.EqualFold(filepath.Ext(path), ".ifcflow") {
-		return "", errors.New("Escolha um nome com a extensão .ifcflow.")
+	if !strings.EqualFold(filepath.Ext(path), ".fastifc") {
+		return "", errors.New("Escolha um nome com a extensão .fastifc.")
 	}
 	return path, nil
 }
