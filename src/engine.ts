@@ -1,3 +1,4 @@
+import { moveEndpoint } from "./model-move";
 import { alignmentFace, type AlignmentFace } from "./face-alignment";
 import { renderProfiles, type RenderProfile, type Theme } from "./preferences";
 import { buildSection, type Section } from "./section";
@@ -90,6 +91,14 @@ export class Viewer {
   anchorPreviewFrom: Vec3 | null = null;
   anchorAction = "Ponto";
   anchorSection: { modelId: string; base: Section; section: Section; layer: T.Group } | null = null;
+  moveModelId: string | null = null;
+  moveConstraint: Constraint = "free";
+  moveDistance: number | null = null;
+  moveDistanceValid = true;
+  moveLastSnap: Snap | null = null;
+  movePreview = new T.Group();
+  onMoveStart: () => void = () => {};
+  onModelMove: (delta: Vec3) => void = () => {};
   onAlignmentFace: (face: AlignmentFace) => void = () => {};
   onAnchorPick: (id: string | undefined, point: Vec3) => void = () => {};
   modelPoses = new Map<string, ModelPose>();
@@ -185,6 +194,7 @@ export class Viewer {
       this.interacting = false;
       this.resolution();
     });
+    this.scene.add(this.movePreview);
     this.scene.add(new T.HemisphereLight(0xffffff, 0xb1b8af, 1.6));
     const sun = new T.DirectionalLight(0xffffff, 1.8);
     sun.position.set(-15, 30, 20);
@@ -231,6 +241,7 @@ export class Viewer {
     this.renderer.domElement.addEventListener("click", this.click);
     this.renderer.domElement.addEventListener("pointermove", this.move);
     this.renderer.domElement.addEventListener("pointerleave", () => {
+      if (this.mode === "move-model" && this.start && this.moveLastSnap) return;
       this.hover = null;
       this.render();
     });
@@ -258,7 +269,7 @@ export class Viewer {
     }
     this.controls.mouseButtons.LEFT =
       value === "pan" ? T.MOUSE.PAN : T.MOUSE.ROTATE;
-    this.hud.style.display = ["measure", "anchor"].includes(value) ? "block" : "none";
+    this.hud.style.display = ["measure", "anchor", "move-model"].includes(value) ? "block" : "none";
     this.render();
   }
   render = () => {
@@ -323,6 +334,9 @@ export class Viewer {
       polygonOffset: true,
       polygonOffsetFactor: 1,
       polygonOffsetUnits: 1,
+      opacity,
+      transparent: opacity < 0.999,
+      depthWrite: opacity >= 0.999,
     };
     const material = this.low
       ? new T.MeshLambertMaterial(common)
@@ -485,6 +499,92 @@ export class Viewer {
     mesh.userData.alignmentFace = true;
     this.selection.add(mesh);
     this.render();
+  }
+
+  setModelOpacity(id: string, opacity: number) {
+    for (const mesh of this.model.children as T.Mesh[]) {
+      if (mesh.userData.modelId !== id) continue;
+      mesh.userData.modelOpacity = opacity;
+      const material = mesh.material as T.MeshLambertMaterial;
+      material.opacity = (mesh.userData.opacity ?? 1) * opacity;
+      material.transparent = material.opacity < 0.999;
+      material.depthWrite = !material.transparent;
+      material.needsUpdate = true;
+    }
+    this.scheduleSection();
+    this.render();
+  }
+
+  replaceModel(id: string, staged: StagedModel, pose: ModelPose, shift: Vec3) {
+    const old = new T.Group();
+    for (const mesh of [...this.model.children]) if (mesh.userData.modelId === id) old.add(mesh);
+    this.disposeGroup(old);
+    this.items = this.items.filter((item) => item.modelId !== id);
+    this.reindex();
+    for (const mark of this.marks) {
+      for (const key of ["attachmentA", "attachmentB"] as const) {
+        const attachment = mark.data[key];
+        if (attachment?.modelId === id)
+          mark.data[key] = { ...attachment, point: new T.Vector3().fromArray(attachment.point).add(new T.Vector3().fromArray(shift)).toArray() };
+      }
+    }
+    this.appendModel(id, staged, pose);
+    this.reindex();
+    this.refreshModels(false);
+    this.highlightModel(id);
+  }
+
+  clearMovePreview() {
+    for (const mesh of this.movePreview.children as T.Mesh[]) (mesh.material as T.Material).dispose();
+    this.movePreview.clear();
+  }
+
+  previewMove(snap: Snap) {
+    if (!this.start || !this.moveModelId) return;
+    if (!this.movePreview.children.length) {
+      for (const mesh of this.model.children as T.Mesh[]) {
+        if (!mesh.visible || mesh.userData.modelId !== this.moveModelId) continue;
+        const material = (mesh.material as T.Material).clone();
+        material.transparent = true; material.opacity = 0.4; material.depthWrite = false;
+        const ghost = new T.Mesh(mesh.geometry, material);
+        ghost.matrixAutoUpdate = false;
+        ghost.userData.source = mesh;
+        this.movePreview.add(ghost);
+      }
+    }
+    const translation = new T.Matrix4().makeTranslation(...snap.point.clone().sub(this.start).toArray());
+    for (const ghost of this.movePreview.children) {
+      ghost.matrix.multiplyMatrices(translation, ghost.userData.source.matrix);
+      ghost.matrixWorldNeedsUpdate = true;
+    }
+  }
+
+  movePoint(point: T.Vector3, resolved: string) {
+    const axes = workAxes(this.yaw);
+    const fallback = resolved === "X" || resolved === "Y" || resolved === "Z" ? axes[resolved] : undefined;
+    return moveEndpoint(this.start!, point, this.moveDistance, fallback);
+  }
+
+  setMoveOptions(constraint: Constraint, distance: number | null, valid = true) {
+    const previousConstraint = this.moveConstraint;
+    this.moveConstraint = constraint; this.moveDistance = distance; this.moveDistanceValid = valid;
+    if (!valid) { this.clearMovePreview(); this.hover = null; }
+    if (valid && this.start && this.moveLastSnap) {
+      const snap = this.moveLastSnap;
+      const inferred = constraint === "free" && previousConstraint === "free" && ["X", "Y", "Z"].includes(snap.resolved) ? snap.resolved as Constraint : constraint;
+      const projected = projectMeasure(this.start, snap.raw, this.startNormal, inferred, this.yaw);
+      this.hover = { ...snap, point: this.movePoint(projected.point, projected.resolved), resolved: projected.resolved, projected: projected.projected };
+      this.previewMove(this.hover);
+    }
+    this.render();
+  }
+
+  confirmMove() {
+    if (!this.moveDistanceValid) { this.onInfo("Corrija a distância digitada antes de mover."); return; }
+    if (!this.start || !this.hover || this.hover.point.distanceToSquared(this.start) < 1e-16) {
+      this.onInfo("Escolha o ponto inicial e aponte uma direção para mover."); return;
+    }
+    this.onModelMove(this.hover.point.clone().sub(this.start).toArray());
   }
 
   setModelColor(id: string, color?: string) {
@@ -828,6 +928,7 @@ export class Viewer {
     const visible = this.model.children.filter(
       (o) =>
         o.visible &&
+        (this.mode !== "move-model" || this.start || o.userData.modelId === this.moveModelId) &&
         (!["anchor", "align-model-faces"].includes(this.mode) ||
           !this.anchorModelId ||
           o.userData.modelId === this.anchorModelId),
@@ -929,12 +1030,13 @@ export class Viewer {
           }
         }
       }
-    } else if (this.start && !this.startKind.startsWith("Corte")) {
+    } else if (this.start && (this.mode === "move-model" || !this.startKind.startsWith("Corte"))) {
       normal = this.startNormal.clone();
+      const constraint = this.mode === "move-model" ? this.moveConstraint : this.constraint;
       const planeNormal =
-        this.constraint === "face"
+        constraint === "face"
           ? normal
-          : this.constraint === "horizontal"
+          : constraint === "horizontal"
             ? new T.Vector3(0, 1, 0)
             : this.camera.getWorldDirection(new T.Vector3());
       const plane = new T.Plane().setFromNormalAndCoplanarPoint(
@@ -958,7 +1060,7 @@ export class Viewer {
         )
       : { point, resolved: "free", projected: false };
     return {
-      point: projected.point,
+      point: this.mode === "move-model" && this.start ? this.movePoint(projected.point, projected.resolved) : projected.point,
       raw,
       normal,
       kind,
@@ -970,6 +1072,7 @@ export class Viewer {
   }
   measureConstraint(shift: boolean): Constraint {
     if (shift) return "ortho";
+    if (this.mode === "move-model") return this.moveConstraint;
     return this.constraint === "free" && this.startKind.startsWith("Corte")
       ? "face"
       : this.constraint;
@@ -977,13 +1080,17 @@ export class Viewer {
 
   move = (e: PointerEvent) => {
     if (
-      !["measure", "anchor"].includes(this.mode) ||
+      !["measure", "anchor", "move-model"].includes(this.mode) ||
       e.buttons ||
       (this.mode === "measure" && performance.now() - this.lastPointer < 35)
     )
       return;
     this.lastPointer = performance.now();
     this.hover = this.snap(e);
+    if (this.mode === "move-model" && this.hover && this.start) {
+      this.moveLastSnap = this.hover;
+      this.previewMove(this.hover);
+    }
     this.render();
   };
   click = (e: MouseEvent) => {
@@ -1043,6 +1150,20 @@ export class Viewer {
       }
       this.render();
       return;
+    }
+    if (this.mode === "move-model") {
+      const snap = this.snap(e);
+      if (!snap) return;
+      this.hover = snap;
+      if (!this.start) {
+        this.start = snap.point.clone(); this.startNormal.copy(snap.normal); this.startKind = snap.kind;
+        this.moveLastSnap = snap;
+        this.onMoveStart();
+      } else {
+        this.moveLastSnap = snap;
+        this.confirmMove();
+      }
+      this.render(); return;
     }
     if (this.mode === "anchor") {
       const snap = this.snap(e);
@@ -1142,6 +1263,8 @@ export class Viewer {
     this.render();
   }
   cancelMeasure() {
+    this.clearMovePreview();
+    this.moveLastSnap = null;
     this.start = null;
     this.hover = null;
     this.render();
@@ -1242,7 +1365,7 @@ export class Viewer {
     this.model.updateMatrixWorld(true);
     this.clearAnchorSection();
     this.section = buildSection(this.model.children, this.clipping);
-    for (const { color, fill } of this.section.fills) {
+    for (const { color, fill, opacity = 1 } of this.section.fills) {
       if (!fill.length) continue;
       const geometry = new T.BufferGeometry().setAttribute(
         "position",
@@ -1250,6 +1373,7 @@ export class Viewer {
       );
       const material = new T.MeshBasicMaterial({
         color: color ?? 0xb5aa91,
+        opacity, transparent: opacity < 0.999, depthWrite: opacity >= 0.999,
         side: T.DoubleSide,
         polygonOffset: true,
         polygonOffsetFactor: -1,
@@ -1293,7 +1417,8 @@ export class Viewer {
     if (this.sectionTimer) this.updateSection();
     if (!this.section) return null;
     let section = this.section, layer = this.sectionLayer;
-    const modelId = this.mode === "anchor" ? this.anchorModelId ?? undefined : undefined;
+    const modelId = this.mode === "anchor" ? this.anchorModelId ?? undefined
+      : this.mode === "move-model" && !this.start ? this.moveModelId ?? undefined : undefined;
     if (modelId) {
       if (this.anchorSection?.modelId !== modelId || this.anchorSection.base !== this.section) {
         this.clearAnchorSection();
@@ -1484,7 +1609,7 @@ export class Viewer {
           (old as T.MeshBasicMaterial).color?.clone() ?? new T.Color(0xffffff);
         o.material = this.makeMaterial(
           !o.userData.highlightColor && !!o.geometry.getAttribute("color"),
-          o.userData.opacity ?? 1,
+          (o.userData.opacity ?? 1) * (o.userData.modelOpacity ?? 1),
           color,
         );
         old.dispose();
@@ -1547,7 +1672,7 @@ export class Viewer {
         }
       }
     }
-    if (["measure", "anchor"].includes(this.mode) && this.hover) {
+    if (["measure", "anchor", "move-model"].includes(this.mode) && this.hover) {
       if (this.mode === "anchor" && this.anchorPreviewFrom) {
         svg += `<g class="anchor-preview">${line(new T.Vector3().fromArray(this.anchorPreviewFrom), this.hover.point, undefined, true)}</g>`;
       }
@@ -1560,7 +1685,7 @@ export class Viewer {
         this.startKind.startsWith("Corte") &&
         this.constraint === "free";
       const point = this.hover.point;
-      this.hud.textContent = (this.mode === "anchor"
+      this.hud.textContent = (this.mode === "move-model" ? `Mover IFC · ${this.hover.resolved} · ` : "") + (this.mode === "anchor"
         ? `${this.anchorAction} · X ${point.x.toFixed(3)} · Y ${point.z.toFixed(3)} · Z ${point.y.toFixed(3)} m · `
         : "") +
         this.hover.kind +

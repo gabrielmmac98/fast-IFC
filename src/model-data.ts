@@ -32,6 +32,8 @@ export type SceneModel = {
   file: File;
   manualNorth?: number;
   color?: string;
+  opacity?: number;
+  anchoredPosition?: Vec3;
   pose: ModelPose;
   schema: string;
   north: NorthData;

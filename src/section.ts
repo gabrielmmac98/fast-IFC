@@ -6,7 +6,7 @@ export type Section = {
   segments: Segment[];
   corners: T.Vector3[];
   fill: number[];
-  fills: { color?: string; fill: number[] }[];
+  fills: { color?: string; opacity?: number; fill: number[] }[];
 };
 const tolerance = 1e-5;
 const pointKey = (p: T.Vector3) =>
@@ -147,7 +147,7 @@ export function buildSection(meshes: T.Object3D[], plane: T.Plane): Section {
     )
     .normalize();
   const v = plane.normal.clone().cross(u);
-  const elements = new Map<string | T.Mesh, { segments: Segment[]; color?: string }>();
+  const elements = new Map<string | T.Mesh, { segments: Segment[]; color?: string; opacity: number }>();
   for (const object of meshes) {
     const mesh = object as T.Mesh;
     if (!mesh.isMesh || !mesh.visible) continue;
@@ -170,7 +170,7 @@ export function buildSection(meshes: T.Object3D[], plane: T.Plane): Section {
       const key = typeof id === "number" ? JSON.stringify([mesh.userData.modelId, id]) : id;
       const list = elements.get(key);
       if (list) list.segments.push(segment);
-      else elements.set(key, { segments: [segment], color: mesh.userData.highlightColor });
+      else elements.set(key, { segments: [segment], color: mesh.userData.highlightColor, opacity: mesh.userData.modelOpacity ?? 1 });
     };
     const tree = geometry.boundsTree as MeshBVH | undefined;
     if (tree) {
@@ -190,14 +190,15 @@ export function buildSection(meshes: T.Object3D[], plane: T.Plane): Section {
       }
     }
   }
-  const fills = new Map<string | undefined, number[]>();
-  for (const { segments, color } of elements.values()) {
+  const fills = new Map<string, {color?: string; opacity: number; fill: number[]}>();
+  for (const { segments, color, opacity } of elements.values()) {
     const start = result.fill.length;
     closeSection(segments, u, v, result);
-    const fill = fills.get(color) ?? [];
-    for (let i = start; i < result.fill.length; i++) fill.push(result.fill[i]);
-    fills.set(color, fill);
+    const key = JSON.stringify([color, opacity]);
+    const group = fills.get(key) ?? {color, opacity, fill: []};
+    for (let i = start; i < result.fill.length; i++) group.fill.push(result.fill[i]);
+    fills.set(key, group);
   }
-  result.fills = [...fills].map(([color, fill]) => ({ color, fill }));
+  result.fills = [...fills.values()];
   return result;
 }

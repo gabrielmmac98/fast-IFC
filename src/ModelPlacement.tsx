@@ -9,6 +9,11 @@ export function ModelPlacement({
   onAlignFaces,
   onUndoAlignment,
   onChange,
+  onFreeMove,
+  canRestore,
+  onRestore,
+  onReplace,
+  onOpacity,
   onColor,
   onAnchor,
   onMove,
@@ -23,6 +28,11 @@ export function ModelPlacement({
   onAlignFaces: (id: string) => void;
   onUndoAlignment?: () => void;
   onChange: (pose: ModelPose) => void;
+  onFreeMove: () => void;
+  canRestore: boolean;
+  onRestore: () => void;
+  onReplace: () => void;
+  onOpacity: (opacity: number) => void;
   onColor: (color?: string) => void;
   onAnchor: () => void;
   onMove: () => void;
@@ -54,6 +64,9 @@ export function ModelPlacement({
           Cor do modelo
           <input type="color" aria-label="Cor do modelo" value={model.color ?? "#ff0000"}
             onChange={(event) => onColor(event.target.value)} />
+        </label>
+        <label className="transparency-field">Transparência · {Math.round((1 - (model.opacity ?? 1)) * 100)}%
+          <input type="range" min="0" max="100" step="1" aria-label="Transparência do IFC" value={Math.round((1 - (model.opacity ?? 1)) * 100)} onChange={(e) => onOpacity(1 - Number(e.target.value) / 100)} />
         </label>
         <div className="placement-actions">
           <button className="button light" onClick={() => onColor(model.color ?? "#ff0000")}>Aplicar cor</button>
@@ -127,6 +140,9 @@ export function ModelPlacement({
         </button>
       </form>
       <div className="placement-actions">
+        <button className="button light" onClick={onFreeMove} disabled={!pose.visible}><Move size={14} />Mover IFC</button>
+        <button className="button light" onClick={onRestore} disabled={!canRestore}>Restaurar posição</button>
+        <button className="button light" onClick={onReplace}>Atualizar / substituir IFC</button>
         <button
           className="button light"
           aria-pressed={picking === "source"}

@@ -1,3 +1,4 @@
+import { parseMoveDistance, replacementPose } from "./model-move";
 import { alignCorrespondingFaces, type AlignmentFace } from "./face-alignment";
 import { alignCorrespondingPoints } from "./point-alignment";
 import { downloadWork, projectName, saveWorkAs } from "./save-work";
@@ -54,6 +55,7 @@ import {
   Building2,
   FileBox,
   MoveUpRight,
+  Move,
   Trash2,
   Camera,
   RotateCcw,
@@ -84,6 +86,8 @@ export default function App() {
     viewer = useRef<Viewer | null>(null),
     input = useRef<HTMLInputElement>(null),
     projectInput = useRef<HTMLInputElement>(null),
+    replacementInput = useRef<HTMLInputElement>(null),
+    moveDistanceInput = useRef<HTMLInputElement>(null),
     loadController = useRef<AbortController | null>(null),
     toolbarDrag = useRef<{ dx: number; dy: number } | null>(null),
     cancelLoad = useRef<() => void>(() => {}),
@@ -142,6 +146,11 @@ export default function App() {
   } | null>(null);
   const [faceAlignment, setFaceAlignment] = useState<{ sourceId: string; referenceId: string; source?: AlignmentFace } | null>(null);
   const [undoAlignment, setUndoAlignment] = useState<{ id: string; pose: ModelPose } | null>(null);
+  const [moveStarted, setMoveStarted] = useState(false);
+  const [moveConstraint, setMoveConstraint] = useState<Constraint>("free");
+  const [moveDistanceDraft, setMoveDistanceDraft] = useState("");
+  const [moveDistanceError, setMoveDistanceError] = useState("");
+  const [replaceId, setReplaceId] = useState<string | null>(null);
   const [northReport, setNorthReport] = useState(false);
   const [saving, setSaving] = useState(false);
   const [pendingAction, setPendingAction] = useState<WorkAction | null>(null);
@@ -210,6 +219,7 @@ export default function App() {
   }, [toast]);
   useEffect(() => {
     if (mode !== "align-model-faces") setFaceAlignment(null);
+    if (mode !== "move-model") setMoveStarted(false);
     if (viewer.current) {
       viewer.current.mode = mode;
       viewer.current.controls.mouseButtons.LEFT =
@@ -221,7 +231,17 @@ export default function App() {
   }, [cut, axis, level]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).matches("input,select,textarea")) return;
+      if (e.key !== "Escape" && (e.target as HTMLElement).matches("input,select,textarea")) return;
+      const v = viewer.current;
+      if (v?.mode === "move-model" && e.key !== "Escape") {
+        if (["x", "y", "z"].includes(e.key.toLowerCase())) {
+          e.preventDefault(); setMoveConstraint(e.key.toUpperCase() as Constraint); return;
+        }
+        if (e.key === "Enter") { e.preventDefault(); v.confirmMove(); return; }
+        if (v.start && /^[0-9.,+-]$/.test(e.key)) {
+          e.preventDefault(); setMoveDistanceDraft(e.key); moveDistanceInput.current?.focus(); return;
+        }
+      }
       if (e.key === "Escape") {
         setMode("select");
         setPicking(null);
@@ -291,6 +311,19 @@ export default function App() {
     v.anchorAction = anchorAction;
     v.anchorPreviewFrom = mode === "anchor" && picking === "target" && activeModel
       ? activeModel.pose.position : null;
+    v.moveModelId = activeId;
+    v.onMoveStart = () => setMoveStarted(true);
+    v.onModelMove = (delta) => {
+      if (!activeModel) return;
+      const position = new T.Vector3().fromArray(activeModel.pose.position).add(new T.Vector3().fromArray(delta)).toArray();
+      const pose = { ...activeModel.pose, position };
+      v.transformModel(activeModel.id, pose);
+      setModels((old) => old.map((model) => model.id === activeModel.id
+        ? { ...model, anchoredPosition: model.anchoredPosition ?? [...model.pose.position], pose } : model));
+      setMeasurements(v.measurementData());
+      setMode("select");
+      setToast("IFC movido. Use Restaurar posição para voltar ao último ponto ancorado.");
+    };
     v.onAlignmentFace = (face) => {
       if (!faceAlignment || mode !== "align-model-faces") return;
       const expected = faceAlignment.source ? faceAlignment.referenceId : faceAlignment.sourceId;
@@ -403,10 +436,60 @@ export default function App() {
               .toArray()
           : pose.anchor;
       applyPose(activeModel.id, { ...pose, anchor, position: point });
+      setModels((old) => old.map((model) => model.id === activeModel.id ? { ...model, anchoredPosition: point } : model));
       setPicking(null);
       setMode("select");
     };
   });
+
+  useEffect(() => {
+    try {
+      const distance = parseMoveDistance(moveDistanceDraft);
+      setMoveDistanceError("");
+      viewer.current?.setMoveOptions(moveConstraint, distance);
+    } catch (error) {
+      setMoveDistanceError((error as Error).message);
+      viewer.current?.setMoveOptions(moveConstraint, null, false);
+    }
+  }, [moveConstraint, moveDistanceDraft]);
+
+  function startModelMove() {
+    if (!activeModel || !activeModel.pose.visible) { setToast("Selecione um IFC visível na lista de modelos."); return; }
+    setPointAlignment(null); setFaceAlignment(null); setPicking(null);
+    setMoveStarted(false); setMoveDistanceDraft(""); setMoveDistanceError("");
+    viewer.current?.cancelMeasure();
+    viewer.current?.setMoveOptions(moveConstraint, null);
+    setTab("models"); setMode("move-model");
+  }
+
+  async function replaceIFC(id: string, file: File) {
+    const v = viewer.current, model = models.find((m) => m.id === id);
+    if (!v || !model || loadController.current) return;
+    if (!/\.ifc$/i.test(file.name)) { setToast("Selecione um arquivo .ifc."); return; }
+    setMode("select"); setPicking(null);
+    const controller = new AbortController(); loadController.current = controller;
+    cancelLoad.current = () => controller.abort();
+    setBusy(true); setProgress(`Atualizando ${file.name}…`);
+    let staged: StagedModel | null = null;
+    try {
+      staged = await stageIFC(v, file, controller.signal, setProgress);
+      controller.signal.throwIfAborted();
+      const { pose, shift } = replacementPose(model.pose, model.origin, staged.origin);
+      v.replaceModel(id, staged, pose, shift);
+      const nextModel: SceneModel = { ...model, file, pose, origin: staged.origin, north: staged.north, schema: staged.schema, placements: staged.placements };
+      staged = null;
+      if (model.color) v.setModelColor(id, model.color);
+      v.setModelOpacity(id, model.opacity ?? 1);
+      const next = models.map((m) => m.id === id ? nextModel : m);
+      savedSignature.current = null;
+      setModels(next); setItems([...v.items]); setMeasurements(v.measurementData()); describe(next);
+      setUndoAlignment(null); setMode("select"); setPicking(null);
+      setToast("IFC substituído com posição, rotação, âncora e aparência preservadas.");
+    } catch (error) {
+      if (staged) v.disposeGroup(staged.group);
+      setToast(controller.signal.aborted ? "Atualização cancelada; o IFC anterior foi mantido." : `Não foi possível substituir o IFC. ${(error as Error).message}`);
+    } finally { loadController.current = null; setBusy(false); setReplaceId(null); }
+  }
 
   function startFaceAlignment(sourceId: string, referenceId: string) {
     const v = viewer.current;
@@ -447,7 +530,7 @@ export default function App() {
 
   function signature(settings: ProjectSettings) {
     return JSON.stringify([
-      models.map((model) => [model.id, model.pose, model.manualNorth, model.color]),
+      models.map((model) => [model.id, model.file.name, model.file.size, model.pose, model.manualNorth, model.color, model.opacity, model.anchoredPosition]),
       settings,
     ]);
   }
@@ -600,6 +683,8 @@ export default function App() {
           north: model.north,
           manualNorth: restored?.manualNorth,
           color: restored?.color,
+          opacity: restored?.opacity,
+          anchoredPosition: restored?.anchoredPosition,
           origin: model.origin,
           placements: model.placements,
         };
@@ -642,6 +727,7 @@ export default function App() {
       for (const [index, model] of additions.entries()) {
         v.appendModel(model.id, staged[index], model.pose);
         if (model.color) v.setModelColor(model.id, model.color);
+        if (model.opacity != null) v.setModelOpacity(model.id, model.opacity);
       }
       next.push(...additions);
       v.refreshModels(true);
@@ -869,6 +955,7 @@ export default function App() {
       .filter((g) => g.categories.length);
   }, [groups, search]);
   const chooseMode = (m: string) => {
+    if (m === "move-model") { startModelMove(); return; }
     setPointAlignment(null);
     setFaceAlignment(null);
     setMode(m);
@@ -967,6 +1054,10 @@ export default function App() {
   };
   return (
     <div className="app">
+      <input hidden ref={replacementInput} type="file" accept=".ifc,application/x-step" aria-label="Arquivo IFC para substituição" onChange={(event) => {
+        const file = event.target.files?.[0]; event.target.value = "";
+        if (file && replaceId) void replaceIFC(replaceId, file);
+      }} />
       <header className="header">
         <a className="brand" href="/" aria-label="Fast IFC início">
           <span className="brand-icon">
@@ -1379,6 +1470,7 @@ export default function App() {
                 label: "Mover vista (ou botão do meio)",
               },
               { id: "measure", icon: Ruler, label: "Medir distância (M)" },
+              { id: "move-model", icon: Move, label: "Mover IFC" },
             ].map((t) => (
               <button
                 key={t.id}
@@ -1622,6 +1714,19 @@ export default function App() {
             <i />
             Roda para zoom
           </div>
+          {mode === "move-model" && (
+            <form className="move-model-panel" onSubmit={(e) => { e.preventDefault(); viewer.current?.confirmMove(); }}>
+              <strong>Mover IFC · {activeModel?.file.name}</strong>
+              <p>{moveStarted ? "Aponte o destino ou digite a distância na direção indicada. Shift ativa ortho." : "Clique no ponto de origem do IFC. Esc cancela."}</p>
+              <label>Direção <select aria-label="Direção do movimento" value={moveConstraint} onChange={(e) => setMoveConstraint(e.target.value as Constraint)}>
+                <option value="free">Livre</option><option value="ortho">Ortho</option><option value="X">Eixo X</option><option value="Y">Eixo Y</option><option value="Z">Eixo Z</option><option value="horizontal">Plano horizontal</option><option value="face">Plano da face</option>
+              </select></label>
+              <label>Distância <input ref={moveDistanceInput} aria-label="Distância do movimento" inputMode="decimal" placeholder="Ex.: 0,05 m" value={moveDistanceDraft} onChange={(e) => setMoveDistanceDraft(e.target.value)} aria-invalid={!!moveDistanceError} /></label>
+              {moveDistanceError && <p role="alert">{moveDistanceError}</p>}
+              <div><button className="button primary" disabled={!moveStarted || !!moveDistanceError} type="submit">Confirmar movimento</button>
+                <button className="button light" type="button" onClick={() => setMode("select")}>Cancelar movimento</button></div>
+            </form>
+          )}
           {faceAlignment && mode === "align-model-faces" && (
             <div className="mode-hint alignment-hint" role="status">
               {faceAlignment.source
@@ -1711,6 +1816,17 @@ export default function App() {
                   }}
                   picking={mode === "anchor" ? picking : null}
                   onChange={(pose) => applyPose(activeModel.id, pose)}
+                  onFreeMove={startModelMove}
+                  canRestore={!!activeModel.anchoredPosition && new T.Vector3().fromArray(activeModel.pose.position).distanceTo(new T.Vector3().fromArray(activeModel.anchoredPosition)) > 1e-8}
+                  onRestore={() => {
+                    if (activeModel.anchoredPosition) applyPose(activeModel.id, { ...activeModel.pose, position: [...activeModel.anchoredPosition] });
+                    setMode("select");
+                  }}
+                  onReplace={() => { setReplaceId(activeModel.id); replacementInput.current?.click(); }}
+                  onOpacity={(opacity) => {
+                    viewer.current?.setModelOpacity(activeModel.id, opacity);
+                    setModels((old) => old.map((model) => model.id === activeModel.id ? { ...model, opacity } : model));
+                  }}
                   onAnchor={() => {
                     setPicking("source");
                     setMode("anchor");
@@ -2160,7 +2276,7 @@ export default function App() {
             <Keyboard size={14} />
             Atalhos
           </span>
-          <b>v2.5.2</b>
+          <b>v2.6.0</b>
         </div>
       </footer>
       {toast && (

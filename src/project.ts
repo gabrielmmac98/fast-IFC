@@ -63,6 +63,8 @@ const manifest = z.object({
         size: z.int().positive(),
         manualNorth: z.number().optional(),
         color: z.string().regex(/^#[0-9a-f]{6}$/i).optional(),
+        opacity: z.number().min(0).max(1).optional(),
+        anchoredPosition: vector.optional(),
         pose: z.object({
           position: vector,
           anchor: vector,
@@ -83,9 +85,11 @@ export function writeProject(models: SceneModel[], settings: ProjectSettings) {
   const metadata = manifest.parse({
     version: 1,
     settings,
-    models: models.map(({ id, file, pose, manualNorth, color }) => ({
+    models: models.map(({ id, file, pose, manualNorth, color, opacity, anchoredPosition }) => ({
       manualNorth,
       color,
+      opacity,
+      anchoredPosition,
       id,
       name: file.name,
       size: file.size,

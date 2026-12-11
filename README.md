@@ -1,4 +1,4 @@
-# Fast IFC 2.5.2
+# Fast IFC 2.6.0
 
 Visualizador IFC em português com importação local, cortes orientados por faces e cotas com snap. React, Three.js, three-mesh-bvh e web-ifc (WebAssembly).
 
@@ -13,13 +13,13 @@ Porta 3000. `npm run build` gera `dist/`, que deve ser servido por HTTP junto co
 
 ## Aplicativo Windows
 
-Abra `Fast-IFC-2.5.2-Windows-x64.exe` no Windows 10/11 de 64 bits. O executável é portátil e inclui o visualizador e o leitor IFC. Usa o Microsoft Edge WebView2 Runtime em uma janela própria e funciona offline com o runtime instalado. Se precisar instalar o runtime, use o [instalador oficial da Microsoft](https://aka.ms/webview2). O executável não tem assinatura Authenticode.
+Abra `Fast-IFC-2.6.0-Windows-x64.exe` no Windows 10/11 de 64 bits. O executável é portátil e inclui o visualizador e o leitor IFC. Usa o Microsoft Edge WebView2 Runtime em uma janela própria e funciona offline com o runtime instalado. Se precisar instalar o runtime, use o [instalador oficial da Microsoft](https://aka.ms/webview2). O executável não tem assinatura Authenticode.
 
-Para compilar, instale Node.js 22.12+ e Go 1.25+, depois execute `npm ci` e `npm run package:windows`. O pacote é gerado em `delivery/Fast-IFC-2.5.2-Windows-x64.exe`. O comando aceita compilação cruzada no Linux. O visualizador embutido é servido em `127.0.0.1:32150` somente enquanto a janela está aberta, para o worker IFC e o WebAssembly compartilharem a origem. O perfil do WebView2 fica na pasta local de cache do usuário.
+Para compilar, instale Node.js 22.12+ e Go 1.25+, depois execute `npm ci` e `npm run package:windows`. O pacote é gerado em `delivery/Fast-IFC-2.6.0-Windows-x64.exe`. O comando aceita compilação cruzada no Linux. O visualizador embutido é servido em `127.0.0.1:32150` somente enquanto a janela está aberta, para o worker IFC e o WebAssembly compartilharem a origem. O perfil do WebView2 fica na pasta local de cache do usuário.
 
 ## Versão local
 
-`npm run package:local` prepara `delivery/Fast-IFC-Local-v2.5.2/`. Requer Node.js 22+ no computador do usuário, mas não requer instalar dependências, internet nem login. Extraia para uma pasta nova, feche o terminal da versão anterior e execute `Iniciar-Windows.bat`. No macOS/Linux, execute `node iniciar.mjs` na pasta extraída.
+`npm run package:local` prepara `delivery/Fast-IFC-Local-v2.6.0/`. Requer Node.js 22+ no computador do usuário, mas não requer instalar dependências, internet nem login. Extraia para uma pasta nova, feche o terminal da versão anterior e execute `Iniciar-Windows.bat`. No macOS/Linux, execute `node iniciar.mjs` na pasta extraída.
 
 O servidor usa somente módulos internos do Node.js e escuta em `127.0.0.1`. Abre o navegador automaticamente na porta 3210, ou numa porta livre até 3220. Mantenha o terminal aberto durante o uso; feche-o para encerrar. O pacote remove fontes externas e inclui as licenças das bibliotecas.
 
@@ -99,3 +99,17 @@ Os testes cobrem importação IFC2x3/IFC4, conversão de milímetros, arquivo in
 Selecione um IFC na lista de modelos e, no painel do modelo, use **Destacar IFC** para escolher qualquer cor. **Aplicar cor** ativa a cor exibida no seletor; alterações no seletor são aplicadas imediatamente apenas ao modelo selecionado. É possível manter, por exemplo, estrutural vermelho, hidráulico azul e arquitetônico amarelo. A lista mostra uma amostra das cores ativas.
 
 O preenchimento do corte acompanha a cor de cada modelo destacado, inclusive ao cortar vários IFCs simultaneamente. Modelos sem destaque mantêm o preenchimento padrão. **Restaurar cores IFC** recupera as cores originais do modelo. Destaques são preservados ao mudar o perfil de renderização e ao salvar/reabrir o trabalho.
+
+## Mover IFC livremente e restaurar
+
+O botão **Mover IFC** da barra flutuante (ou do painel Modelos) move o IFC ativo sem redefinir a âncora local. Selecione o ponto de origem nesse IFC e aponte o destino: snaps e indicadores são os mesmos da medição. Uma cópia translúcida mostra a posição proposta sem alterar o IFC até a confirmação. O destino pode estar em outro modelo ou no plano de movimento no espaço livre.
+
+Selecione **Livre**, **Ortho**, um eixo **X/Y/Z**, plano horizontal ou plano da face. **Shift** usa ortho enquanto aponta; **X**, **Y** e **Z** travam os eixos do referencial de trabalho. Digite a distância na direção indicada e confirme com **Enter** ou **Confirmar movimento**: são aceitos `0,05m`, `0.05`, `5 cm`, `50 mm` e valores negativos. O campo vazio usa a distância até o cursor. É possível começar a digitar diretamente após escolher o ponto inicial. **Esc** ou **Cancelar movimento** removem a prévia sem alterar a posição nem criar cotas.
+
+**Restaurar posição**, no painel da âncora, devolve a âncora ao último ponto confirmado por **Definir âncora** ou **Mover até ponto**; se nenhum ponto foi definido, usa a posição anterior ao primeiro movimento livre. A rotação atual e a âncora local são mantidas. A posição de restauração também fica no trabalho salvo.
+
+## Transparência e atualização do arquivo
+
+Em **Destacar IFC**, o controle **Transparência do IFC** ajusta cada modelo separadamente, de 0% a 100%, em todos os perfis de renderização. A cor de destaque e a transparência do preenchimento dos cortes acompanham o modelo. As abas **Modelos / Propriedades / Medições / Cortes** permanecem visíveis durante a rolagem do painel.
+
+Use **Atualizar / substituir IFC** para escolher a nova revisão do arquivo do modelo ativo. O arquivo é lido antes da substituição, e falhas ou cancelamentos mantêm o IFC anterior. A atualização mantém o identificador do modelo, rotação, posição relativa, âncora, ponto de restauração, cor e transparência. A diferença entre origens de normalização dos arquivos é compensada na âncora local, preservando o referencial configurado mesmo que a primeira peça do novo IFC seja diferente. Cotas já existentes mantêm seus pontos no referencial da cena; seus vínculos locais recebem a mesma compensação de origem. A geometria nova e as configurações passam a compor o próximo trabalho salvo.

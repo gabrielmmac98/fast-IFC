@@ -1,0 +1,130 @@
+import { expect, test } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+
+test("distâncias em metros, movimento ortho e troca de origem preservam o referencial", async ({page}) => {
+  await page.goto("http://localhost:3000");
+  const result=await page.evaluate(async()=>{
+    const {parseMoveDistance,replacementPose}=await import("/src/model-move.ts");
+    const {Viewer}=await import("/src/engine.ts");
+    const T=await import("/node_modules/.vite/deps/three.js");
+    const el=document.createElement("div");el.style.cssText="position:fixed;top:0;left:0;width:800px;height:600px";document.body.appendChild(el);
+    const v=new Viewer(el);v.clear();
+    const geometry=new T.BoxGeometry(2,2,2);
+    geometry.setAttribute("color",new T.Float32BufferAttribute(new Float32Array(geometry.getAttribute("position").count*3).fill(0.5),3));
+    const mesh=new T.Mesh(geometry,v.makeMaterial(true));mesh.userData={modelId:"a",opacity:0.8,itemID:1};v.model.add(mesh);
+    v.reindex();v.fit();v.camera.position.set(0,0,10);v.controls.target.set(0,0,0);v.controls.update();v.camera.updateMatrixWorld(true);
+    v.mode="move-model";v.moveModelId="a";
+    v.start=new T.Vector3(0,0,1);v.startNormal.set(0,0,1);
+    const p=v.screen(new T.Vector3(0.8,0.2,1));
+    v.move(new PointerEvent("pointermove",{clientX:p.x,clientY:p.y}));
+    v.setMoveOptions("X",parseMoveDistance("0,05m"));
+    const delta=v.hover.point.clone().sub(v.start).toArray();
+    v.setMoveOptions("Z",0.05);
+    const fixedAxis=v.hover.point.clone().sub(v.start).toArray();
+    v.setMoveOptions("free",null);
+    v.move(new PointerEvent("pointermove",{clientX:p.x,clientY:p.y,shiftKey:true}));
+    v.setMoveOptions("free",0.05);
+    const shifted=v.hover.point.clone().sub(v.start).toArray();
+    v.setMoveOptions("X",0.05);
+    const ghostCount=v.movePreview.children.length;
+    const sourcePosition=mesh.position.toArray();
+    let committed;
+    v.onModelMove=(delta)=>committed=delta;
+    v.confirmMove();
+    v.mode="select";
+    const ghostAfter=v.movePreview.children.length;
+    v.setModelOpacity("a",0.25);
+    const alpha=()=>({opacity:mesh.material.opacity,transparent:mesh.material.transparent,depthWrite:mesh.material.depthWrite});
+    const eco=alpha();v.quality("high");const high=alpha();v.quality("balanced");const balanced=alpha();
+    const pose={position:[11,3,4],anchor:[2,1,3],angle:37,visible:true};
+    const replacement=replacementPose(pose,[100,20,30],[105,22,31]);
+    const oldPoint=new T.Vector3(4,2,3).applyMatrix4(v.poseMatrix(pose));
+    const newPoint=new T.Vector3(4,2,3).add(new T.Vector3().fromArray(replacement.shift)).applyMatrix4(v.poseMatrix(replacement.pose));
+    const originError=oldPoint.distanceTo(newPoint);
+    let invalid=false;try{parseMoveDistance("banana")}catch{invalid=true}
+    const units=["0,05m","5 cm","50mm","-0.05", ""].map(parseMoveDistance);
+    v.dispose();el.remove();
+    return {delta,fixedAxis,shifted,committed,ghostCount,sourcePosition,ghostAfter,eco,high,balanced,originError,invalid,units};
+  });
+  expect(result.units).toEqual([0.05,0.05,0.05,-0.05,null]);
+  expect(result.invalid).toBe(true);
+  expect(result.delta[0]).toBeCloseTo(0.05,9);
+  expect(result.delta[1]).toBeCloseTo(0,9);expect(result.delta[2]).toBeCloseTo(0,9);
+  expect(result.fixedAxis[1]).toBeCloseTo(0.05,9);
+  expect(result.fixedAxis[2]).toBeCloseTo(0,9);
+  expect(result.fixedAxis[0]).toBeCloseTo(0,9);
+  expect(result.shifted[0]).toBeCloseTo(0.05,9);
+  expect(result.shifted[1]).toBeCloseTo(0,9);
+  expect(result.shifted[2]).toBeCloseTo(0,9);
+  expect(result.committed).toEqual(result.delta);
+  expect(result.ghostCount).toBe(1);expect(result.ghostAfter).toBe(0);
+  expect(result.sourcePosition).toEqual([0,0,0]);
+  expect(result.originError).toBeLessThan(1e-9);
+  for(const alpha of [result.eco,result.high,result.balanced]){
+    expect(alpha.opacity).toBeCloseTo(0.2,8);expect(alpha.transparent).toBe(true);expect(alpha.depthWrite).toBe(false);
+  }
+});
+
+test("mover, restaurar, transparência e substituição preservam trabalho e abas fixas",async({page},info)=>{
+  test.setTimeout(90_000);
+  await page.addInitScript(()=>Object.defineProperty(window,"showSaveFilePicker",{value:undefined}));
+  await page.goto("http://localhost:3000");
+  await page.locator('input[accept=".ifc"]').setInputFiles("tests/cube.ifc");
+  await page.getByRole("button",{name:"Selecionar modelo cube.ifc",exact:true}).click();
+  const area=(await page.locator(".viewport").boundingBox())!;
+  const cx=area.x+area.width*0.5,cy=area.y+area.height*0.5;
+  await page.getByRole("button",{name:"Definir âncora",exact:true}).click();await page.mouse.click(cx,cy);
+  const position=page.getByRole("spinbutton",{name:"Posição X",exact:true});
+  const original=Number(await position.inputValue());
+  await page.locator(".floating-toolbar").getByRole("button",{name:"Mover IFC",exact:true}).click();
+  await page.mouse.click(cx,cy);
+  await page.mouse.move(cx+45,cy);
+  await page.getByLabel("Direção do movimento").selectOption("X");
+  await page.getByLabel("Distância do movimento").fill("0,05m");
+  await page.screenshot({path:"screenshot-move-model.png"});
+  await page.getByRole("button",{name:"Confirmar movimento",exact:true}).click();
+  await expect.poll(async()=>Number(await position.inputValue())-original).toBeCloseTo(0.05,3);
+  await expect(page.getByRole("button",{name:"Restaurar posição",exact:true})).toBeEnabled();
+  await page.getByLabel("Transparência do IFC").fill("65");
+  // The model tabs stay at the same screen position when the panel scrolls.
+  const tabs=page.locator(".right-tabs");const top=(await tabs.boundingBox())!.y;
+  await page.locator(".right-panel").evaluate((panel)=>panel.scrollTop=panel.scrollHeight);
+  expect((await tabs.boundingBox())!.y).toBeCloseTo(top,0);
+  // Replace with the same geometry under a new source name, preserving its placement.
+  await page.getByRole("button",{name:"Atualizar / substituir IFC",exact:true}).click();
+  await page.getByLabel("Arquivo IFC para substituição").setInputFiles({name:"Revisão.ifc",mimeType:"application/octet-stream",buffer:await readFile("tests/cube.ifc")});
+  await expect(page.getByRole("button",{name:"Selecionar modelo Revisão.ifc",exact:true})).toBeVisible();
+  await expect(page.locator(".model-list button")).toHaveCount(1);
+  await expect(page.getByLabel("Transparência do IFC")).toHaveValue("65");
+  await expect.poll(async()=>Number(await position.inputValue())-original).toBeCloseTo(0.05,3);
+  const pending=page.waitForEvent("download");
+  await page.getByRole("button",{name:"Salvar trabalho",exact:true}).click();
+  await page.getByLabel("Nome do arquivo").fill("Movido");await page.getByRole("button",{name:"Baixar trabalho",exact:true}).click();
+  const saved=info.outputPath("movido.fastifc");await(await pending).saveAs(saved);
+  const raw=await readFile(saved);const manifest=JSON.parse(raw.toString("utf8",8,8+raw.readUInt32BE(4)));
+  expect(manifest.models[0].opacity).toBeCloseTo(0.35,8);
+  expect(manifest.models[0].anchoredPosition).toHaveLength(3);
+  await page.reload();await page.locator('input[accept=".fastifc,.ifcflow"]').setInputFiles(saved);
+  await page.getByRole("button",{name:"Selecionar modelo Revisão.ifc",exact:true}).click();
+  await expect(page.getByLabel("Transparência do IFC")).toHaveValue("65");
+  await page.getByRole("button",{name:"Restaurar posição",exact:true}).click();
+  await expect.poll(async()=>Number(await position.inputValue())).toBeCloseTo(original,3);
+  await expect(page.getByRole("button",{name:"Restaurar posição",exact:true})).toBeDisabled();
+  // Typing directly after the base point and choosing an axis must work even
+  // when that direction cannot be inferred from the current face's depth.
+  await page.locator(".floating-toolbar").getByRole("button",{name:"Mover IFC",exact:true}).click();
+  await page.mouse.click(cx,cy);
+  await page.keyboard.press("y");
+  await page.keyboard.type("0,02m");
+  await expect(page.getByLabel("Distância do movimento")).toHaveValue("0,02m");
+  await expect(page.getByLabel("Direção do movimento")).toHaveValue("Y");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".move-model-panel")).toHaveCount(0);
+  await expect.poll(async()=>Number(await position.inputValue())).toBeCloseTo(original,3);
+  await expect(page.getByRole("button",{name:"Restaurar posição",exact:true})).toBeDisabled();
+  await page.getByRole("button",{name:"Atualizar / substituir IFC",exact:true}).click();
+  await page.getByLabel("Arquivo IFC para substituição").setInputFiles({name:"corrompido.ifc",mimeType:"application/octet-stream",buffer:Buffer.from("invalid")});
+  await expect(page.locator(".toast")).toContainText("Não foi possível substituir");
+  await expect(page.locator(".model-list button")).toHaveCount(1);
+  await expect(page.getByRole("button",{name:"Selecionar modelo Revisão.ifc",exact:true})).toBeVisible();
+});
