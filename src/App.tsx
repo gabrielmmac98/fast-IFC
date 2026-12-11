@@ -31,6 +31,7 @@ import {
   ChevronDown,
   Plus,
   FolderOpen,
+  FilePlus,
   Search,
   Layers,
   Eye,
@@ -70,6 +71,7 @@ import {
 } from "lucide-react";
 import type { Constraint } from "./precision";
 type Measure = Measurement;
+type WorkAction = "exit" | "new";
 type DesktopWindow = Window & {
   ifcFlowWindowReady?: () => Promise<void>;
   ifcFlowApproveClose?: () => Promise<void>;
@@ -133,11 +135,12 @@ export default function App() {
   );
   const [northReport, setNorthReport] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [confirmExit, setConfirmExit] = useState(false);
+  const [pendingAction, setPendingAction] = useState<WorkAction | null>(null);
   const [downloadDraft, setDownloadDraft] = useState<{
     file: Blob;
     name: string;
     signature: string;
+    afterSave?: WorkAction;
   } | null>(null);
   const [referenceId, setReferenceId] = useState<string | null>(null);
   const [northApplied, setNorthApplied] = useState<Record<string, number>>({});
@@ -215,7 +218,7 @@ export default function App() {
         viewer.current?.cancelMeasure();
         setHelp(false);
         setNorthReport(false);
-        setConfirmExit(false);
+        setPendingAction(null);
         setDownloadDraft(null);
         setSettings(false);
       }
@@ -357,7 +360,7 @@ export default function App() {
     const onClose = () => {
       if (closeCheck.current()) {
         setNorthReport(false);
-        setConfirmExit(true);
+        setPendingAction("exit");
       } else {
         void desktop.ifcFlowApproveClose?.();
       }
@@ -607,7 +610,7 @@ export default function App() {
     };
   }
 
-  async function saveWork(closeAfter = false) {
+  async function saveWork(afterSave?: WorkAction) {
     const v = viewer.current;
     if (!v || !models.length || saving) return;
     setSaving(true);
@@ -620,11 +623,15 @@ export default function App() {
       if (result === "saved") {
         savedSignature.current = saved;
         setToast("Trabalho salvo na pasta escolhida.");
-        if (closeAfter && !closeCheck.current())
-          void (window as DesktopWindow).ifcFlowApproveClose?.();
+        if (afterSave && !closeCheck.current()) completeWorkAction(afterSave);
       }
       if (result === "download")
-        setDownloadDraft({ file, name: suggested, signature: saved });
+        setDownloadDraft({
+          file,
+          name: suggested,
+          signature: saved,
+          afterSave,
+        });
     } catch (error) {
       setToast(
         error instanceof Error
@@ -636,33 +643,71 @@ export default function App() {
     }
   }
 
+  function resetWork() {
+    const v = viewer.current;
+    v?.cut(false, "Z", 65);
+    if (v) {
+      v.reverse = false;
+      v.facePlane = null;
+      v.clear();
+      v.setYaw(0);
+      v.fit();
+    }
+    savedSignature.current = null;
+    captureRestoredBaseline.current = false;
+    northStart.current = null;
+    setModels([]);
+    setItems([]);
+    setActiveId(null);
+    setReferenceId(null);
+    setNorthApplied({});
+    setNorthReport(false);
+    setPendingAction(null);
+    setPicking(null);
+    setMode("select");
+    setTab("properties");
+    setView("iso");
+    setCut(false);
+    setAxis("Z");
+    setLevel(65);
+    setReversed(false);
+    setMeasurements([]);
+    setHidden([]);
+    setExpanded([]);
+    setSearch("");
+    setName("Novo trabalho");
+    setFileName("Nenhum IFC");
+    setSchema("");
+    setSize("—");
+    setPlacements(0);
+    setToast("");
+  }
+
+  function completeWorkAction(action: WorkAction) {
+    if (action === "new") resetWork();
+    else void (window as DesktopWindow).ifcFlowApproveClose?.();
+  }
+
+  function startNewWork() {
+    if (busy || saving) return;
+    if (closeCheck.current()) setPendingAction("new");
+    else resetWork();
+  }
+
   function removeModel(id: string) {
     const v = viewer.current;
     if (!v) return;
     const next = models.filter((model) => model.id !== id);
-    v.removeModel(id);
     if (!next.length) {
-      v.cut(false, "Z", 65);
-      v.clear();
-      v.fit();
-      setCut(false);
-      setAxis("Z");
-      setReversed(false);
-      setMeasurements([]);
-      setHidden([]);
-      setExpanded([]);
-      setName("Novo trabalho");
-      setFileName("Nenhum IFC");
-      setSize("—");
-      setSchema("");
-      setPlacements(0);
-    } else {
-      describe(next);
-      setMeasurements(v.measurementData());
+      resetWork();
+      return;
     }
+    v.removeModel(id);
+    describe(next);
+    setMeasurements(v.measurementData());
     setModels(next);
     setItems([...v.items]);
-    setActiveId(next[0]?.id ?? null);
+    setActiveId(next[0].id);
     setPicking(null);
     setMode("select");
   }
@@ -865,6 +910,14 @@ export default function App() {
           >
             <RotateCcw size={15} />
             Redefinir vista
+          </button>
+          <button
+            className="button light work-action"
+            disabled={busy || saving}
+            onClick={startNewWork}
+          >
+            <FilePlus size={15} />
+            Novo trabalho
           </button>
           <button
             className="button light work-action"
@@ -1944,7 +1997,7 @@ export default function App() {
             <Keyboard size={14} />
             Atalhos
           </span>
-          <b>v2.4</b>
+          <b>v2.4.1</b>
         </div>
       </footer>
       {toast && (
@@ -1956,10 +2009,10 @@ export default function App() {
           </button>
         </div>
       )}
-      {confirmExit && (
+      {pendingAction && !downloadDraft && (
         <div
           className="modal-backdrop exit-backdrop"
-          onClick={() => setConfirmExit(false)}
+          onClick={() => setPendingAction(null)}
         >
           <section
             className="help-modal exit-dialog"
@@ -1968,31 +2021,37 @@ export default function App() {
             aria-labelledby="exit-title"
             onClick={(event) => event.stopPropagation()}
           >
-            <h2 id="exit-title">Salvar antes de sair?</h2>
+            <h2 id="exit-title">
+              {pendingAction === "new"
+                ? "Salvar antes de iniciar um novo trabalho?"
+                : "Salvar antes de sair?"}
+            </h2>
             <p>Há alterações neste trabalho que ainda precisam ser salvas.</p>
             <div className="north-actions">
               <button
                 autoFocus
                 className="button light"
-                onClick={() => setConfirmExit(false)}
+                onClick={() => setPendingAction(null)}
               >
                 Cancelar
               </button>
               <button
                 className="button light"
                 disabled={saving}
-                onClick={() =>
-                  void (window as DesktopWindow).ifcFlowApproveClose?.()
-                }
+                onClick={() => completeWorkAction(pendingAction)}
               >
-                Sair sem salvar
+                {pendingAction === "new"
+                  ? "Descartar alterações"
+                  : "Sair sem salvar"}
               </button>
               <button
                 className="button primary"
                 disabled={saving}
-                onClick={() => void saveWork(true)}
+                onClick={() => void saveWork(pendingAction)}
               >
-                Salvar e sair
+                {pendingAction === "new"
+                  ? "Salvar e iniciar novo"
+                  : "Salvar e sair"}
               </button>
             </div>
           </section>
@@ -2005,6 +2064,11 @@ export default function App() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="work-save-title"
+            onKeyDown={(event) => {
+              if (event.key !== "Escape") return;
+              event.stopPropagation();
+              setDownloadDraft(null);
+            }}
             onClick={(event) => event.stopPropagation()}
             onSubmit={(event) => {
               event.preventDefault();
@@ -2012,6 +2076,8 @@ export default function App() {
               savedSignature.current = downloadDraft.signature;
               setDownloadDraft(null);
               setToast("Trabalho exportado.");
+              if (downloadDraft.afterSave && !closeCheck.current())
+                completeWorkAction(downloadDraft.afterSave);
             }}
           >
             <h2 id="work-save-title">Salvar trabalho como</h2>

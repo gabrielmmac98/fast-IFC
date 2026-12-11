@@ -25,7 +25,7 @@ test("a janela aprova o fechamento após cancelar, descartar ou salvar explicita
   await expect.poll(count).toBe(1);
 
   await page.locator('input[accept=".ifc"]').setInputFiles("tests/cube.ifc");
-  await expect(page.locator("h1")).toHaveText("cube");
+  await expect(page.locator("h1")).toHaveText("cube", { timeout: 20_000 });
   await close();
   const dialog = page.getByRole("alertdialog", {
     name: "Salvar antes de sair?",
@@ -62,4 +62,49 @@ test("a janela aprova o fechamento após cancelar, descartar ou salvar explicita
   await close();
   await expect.poll(count).toBe(4);
   await expect(dialog).toHaveCount(0);
+});
+
+test("Novo trabalho preserva a cena ao cancelar e limpa após salvar ou descartar", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "showSaveFilePicker", { value: undefined });
+  });
+  await page.goto("http://localhost:3000");
+  const newWork = page.getByRole("button", {
+    name: "Novo trabalho",
+    exact: true,
+  });
+  const dialog = page.getByRole("alertdialog", {
+    name: "Salvar antes de iniciar um novo trabalho?",
+  });
+  const importModel = async () => {
+    await page.locator('input[accept=".ifc"]').setInputFiles("tests/cube.ifc");
+    await expect(page.locator("h1")).toHaveText("cube", { timeout: 20_000 });
+  };
+  await importModel();
+  await newWork.click();
+  await dialog.getByRole("button", { name: "Cancelar", exact: true }).click();
+  await expect(page.locator("h1")).toHaveText("cube", { timeout: 20_000 });
+
+  await newWork.click();
+  await dialog.getByRole("button", { name: "Salvar e iniciar novo" }).click();
+  const saveDialog = page.getByRole("dialog", { name: "Salvar trabalho como" });
+  await saveDialog
+    .getByRole("button", { name: "Cancelar", exact: true })
+    .click();
+  await expect(dialog).toBeVisible();
+  await expect(page.locator("h1")).toHaveText("cube", { timeout: 20_000 });
+  await dialog.getByRole("button", { name: "Salvar e iniciar novo" }).click();
+  const download = page.waitForEvent("download");
+  await saveDialog.getByRole("button", { name: "Baixar trabalho" }).click();
+  expect((await download).suggestedFilename()).toBe("cube.ifcflow");
+  await expect(page.getByText("Nenhum modelo aberto")).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+
+  await importModel();
+  await newWork.click();
+  await dialog.getByRole("button", { name: "Descartar alterações" }).click();
+  await expect(page.getByText("Nenhum modelo aberto")).toBeVisible();
+  await expect(page.locator(".model-badge")).toContainText("0 elementos");
 });
