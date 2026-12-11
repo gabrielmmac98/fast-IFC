@@ -10,22 +10,34 @@ import {
   workAxes,
   type Constraint,
 } from "./precision";
-import type { BatchData, ElementData } from "./model-data";
+import {
+  floorKey,
+  type BatchData,
+  type ElementData,
+  type ModelPose,
+  type StagedModel,
+  type Vec3,
+} from "./model-data";
 export type Item = Omit<ElementData, "bounds"> & {
   bounds?: number[];
   mesh?: T.Mesh;
+  modelId?: string;
+  expressId?: number;
 };
+type Attachment = { modelId: string; point: Vec3 };
 export type Measurement = {
   id: number;
   value: number;
-  a: number[];
-  b: number[];
+  a: Vec3;
+  b: Vec3;
   dx: number;
   dy: number;
   dz: number;
   constraint: string;
   yaw: number;
   projected: boolean;
+  attachmentA?: Attachment;
+  attachmentB?: Attachment;
 };
 export type RenderStats = {
   calls: number;
@@ -71,6 +83,10 @@ export class Viewer {
   grid: T.GridHelper;
   cutHelper: T.PlaneHelper;
   onView: (view: string) => void = () => {};
+  onModelPick: (id: string) => void = () => {};
+  onAnchorPick: (id: string | undefined, point: Vec3) => void = () => {};
+  modelPoses = new Map<string, ModelPose>();
+  nextIdOffset = 0;
   onSelect: (item: Item | null) => void = () => {};
   onMeasure: (m: Measurement) => void = () => {};
   onInfo: (s: string) => void = () => {};
@@ -96,6 +112,8 @@ export class Viewer {
   start: T.Vector3 | null = null;
   startNormal = new T.Vector3(0, 1, 0);
   startKind = "Face";
+  startAttachment?: Attachment;
+  highlightedModel: string | null = null;
   hover: Snap | null = null;
   marks: Mark[] = [];
   overlay: SVGSVGElement;
@@ -372,6 +390,200 @@ export class Viewer {
     this.itemMap = new Map(this.items.map((i) => [i.id, i]));
     this.model.updateMatrixWorld(true);
   }
+  poseMatrix(pose: ModelPose) {
+    const matrix = new T.Matrix4().makeRotationY(
+      T.MathUtils.degToRad(pose.angle),
+    );
+    const shift = new T.Vector3()
+      .fromArray(pose.position)
+      .sub(new T.Vector3().fromArray(pose.anchor).applyMatrix4(matrix));
+    return matrix.setPosition(shift);
+  }
+
+  meshVisible(object: T.Object3D) {
+    const { floor, modelId } = object.userData;
+    return (
+      this.modelPoses.get(modelId)?.visible !== false &&
+      !this.hidden.has(floorKey(floor, modelId))
+    );
+  }
+
+  appendModel(id: string, staged: StagedModel, pose: ModelPose) {
+    const offset = this.nextIdOffset;
+    this.modelPoses.set(id, pose);
+    for (const element of staged.elements) {
+      const item = {
+        ...element,
+        id: element.id + offset,
+        modelId: id,
+        expressId: element.id,
+      };
+      this.items.push(item);
+      this.itemMap.set(item.id, item);
+      this.nextIdOffset = Math.max(this.nextIdOffset, item.id + 1);
+    }
+    const matrix = this.poseMatrix(pose);
+    for (const mesh of [...staged.group.children]) {
+      mesh.userData.modelId = id;
+      mesh.userData.idOffset = offset;
+      mesh.matrix.copy(matrix);
+      mesh.matrixAutoUpdate = false;
+      mesh.visible = this.meshVisible(mesh);
+      this.model.add(mesh);
+    }
+  }
+
+  modelBox(id: string) {
+    const box = new T.Box3();
+    for (const mesh of this.model.children) {
+      if (mesh.userData.modelId === id) box.expandByObject(mesh);
+    }
+    return box;
+  }
+
+  focusModel(id: string) {
+    const box = this.modelBox(id);
+    if (box.isEmpty() || this.modelPoses.get(id)?.visible === false) return;
+    const center = box.getCenter(new T.Vector3());
+    const radius = Math.max(box.getBoundingSphere(new T.Sphere()).radius, 0.1);
+    const direction = this.camera.position
+      .clone()
+      .sub(this.controls.target)
+      .normalize();
+    const halfFov = T.MathUtils.degToRad(this.camera.fov / 2);
+    const halfAngle = Math.atan(
+      Math.tan(halfFov) * Math.min(1, this.camera.aspect),
+    );
+    this.controls.target.copy(center);
+    this.controls.minDistance = Math.min(
+      this.controls.minDistance,
+      radius / 10,
+    );
+    this.camera.position
+      .copy(center)
+      .addScaledVector(direction, (radius * 1.15) / Math.sin(halfAngle));
+    this.pivot = center;
+    this.onPivot(
+      this.items.find((item) => item.modelId === id)?.name ?? "Modelo",
+    );
+    this.controls.update();
+    this.render();
+  }
+
+  highlightModel(id: string | null) {
+    this.select(null);
+    this.highlightedModel = id;
+    if (id && this.modelPoses.get(id)?.visible) {
+      const box = this.modelBox(id);
+      if (!box.isEmpty()) this.selection.add(new T.Box3Helper(box, 0x38b38d));
+    }
+    this.render();
+  }
+
+  transformModel(id: string, pose: ModelPose) {
+    this.modelPoses.set(id, pose);
+    const matrix = this.poseMatrix(pose);
+    for (const mesh of this.model.children) {
+      if (mesh.userData.modelId !== id) continue;
+      mesh.matrix.copy(matrix);
+      mesh.matrixWorldNeedsUpdate = true;
+      mesh.visible = this.meshVisible(mesh);
+    }
+    this.cancelMeasure();
+    for (const mark of this.marks) {
+      const { data, start, end } = mark;
+      if (data.attachmentA?.modelId === id)
+        start.fromArray(data.attachmentA.point).applyMatrix4(matrix);
+      if (data.attachmentB?.modelId === id)
+        end.fromArray(data.attachmentB.point).applyMatrix4(matrix);
+      const { dx, dy, dz } = projectMeasure(
+        start,
+        end,
+        this.startNormal,
+        "free",
+        data.yaw,
+      );
+      mark.data = {
+        ...data,
+        a: start.toArray(),
+        b: end.toArray(),
+        value: start.distanceTo(end),
+        dx,
+        dy,
+        dz,
+      };
+    }
+    this.refreshModels(false);
+    this.highlightModel(id);
+  }
+
+  removeModel(id: string) {
+    const disposed = new T.Group();
+    for (const mesh of [...this.model.children]) {
+      if (mesh.userData.modelId === id) disposed.add(mesh);
+    }
+    this.disposeGroup(disposed);
+    this.modelPoses.delete(id);
+    for (const mark of this.marks) {
+      const { data } = mark;
+      mark.data = {
+        ...data,
+        attachmentA:
+          data.attachmentA?.modelId === id ? undefined : data.attachmentA,
+        attachmentB:
+          data.attachmentB?.modelId === id ? undefined : data.attachmentB,
+      };
+    }
+    this.items = this.items.filter((item) => item.modelId !== id);
+    this.reindex();
+    this.highlightModel(null);
+    this.refreshModels(false);
+  }
+
+  refreshModels(fit: boolean) {
+    if (fit) this.fit();
+    else this.updateBounds();
+    this.disposeGroup(this.edgeLayer);
+    this.setEdges(this.showEdges);
+    this.cut(this.cutState.active, this.cutState.axis, this.cutState.percent);
+    this.scheduleSection();
+    this.render();
+  }
+
+  measurementData() {
+    return this.marks.map((mark) => mark.data);
+  }
+
+  private attachment(
+    point: T.Vector3,
+    modelId?: string,
+  ): Attachment | undefined {
+    if (!modelId) return;
+    const pose = this.modelPoses.get(modelId);
+    if (pose)
+      return {
+        modelId,
+        point: point
+          .clone()
+          .applyMatrix4(this.poseMatrix(pose).invert())
+          .toArray(),
+      };
+  }
+
+  restoreMeasurements(measurements: Measurement[]) {
+    this.clearMeasures();
+    this.marks = measurements.map((data) => ({
+      data,
+      start: new T.Vector3().fromArray(data.a),
+      end: new T.Vector3().fromArray(data.b),
+    }));
+    this.measureId = measurements.reduce(
+      (highest, m) => Math.max(highest, m.id),
+      0,
+    );
+    this.render();
+  }
+
   adopt(group: T.Group, elements: ElementData[]) {
     this.clear();
     this.scene.remove(this.model);
@@ -401,6 +613,8 @@ export class Viewer {
     this.select(null);
     this.disposeGroup(this.model);
     this.items = [];
+    this.modelPoses.clear();
+    this.nextIdOffset = 0;
     this.itemMap.clear();
     this.clearMeasures();
     this.hidden.clear();
@@ -557,10 +771,17 @@ export class Viewer {
       );
     this.fit();
   }
-  fit() {
+  private updateBounds() {
     this.model.updateMatrixWorld(true);
-    this.bounds.setFromObject(this.model);
+    this.bounds.makeEmpty();
+    for (const mesh of this.model.children) {
+      if (mesh.visible) this.bounds.expandByObject(mesh);
+    }
+    if (this.bounds.isEmpty()) this.bounds.expandByPoint(new T.Vector3());
     this.bounds.getBoundingSphere(this.sphere);
+  }
+  fit() {
+    this.updateBounds();
     const center = this.sphere.center,
       size = this.bounds.getSize(new T.Vector3()),
       r = Math.max(size.x, size.y, size.z, 1);
@@ -611,6 +832,7 @@ export class Viewer {
     this.render();
   }
   select(item: Item | null) {
+    this.highlightedModel = null;
     this.disposeGroup(this.selection);
     this.selected = item;
     if (item) {
@@ -638,7 +860,7 @@ export class Viewer {
           const attr = obj.geometry.getAttribute("position"),
             index = obj.geometry.index!;
           for (const range of obj.userData.ranges as BatchData["ranges"]) {
-            if (range.id !== item.id) continue;
+            if (range.id + (obj.userData.idOffset ?? 0) !== item.id) continue;
             for (let i = range.start; i < range.start + range.count; i++) {
               const v = index.getX(i);
               positions.push(attr.getX(v), attr.getY(v), attr.getZ(v));
@@ -650,6 +872,7 @@ export class Viewer {
               "position",
               new T.Float32BufferAttribute(positions, 3),
             );
+            geom.applyMatrix4(obj.matrixWorld);
             const mat = new T.MeshBasicMaterial({
               color: "#38b38d",
               transparent: true,
@@ -670,11 +893,14 @@ export class Viewer {
     this.render();
   }
   elementBox(item: Item) {
-    if (item.bounds)
-      return new T.Box3(
+    if (item.bounds) {
+      const box = new T.Box3(
         new T.Vector3().fromArray(item.bounds),
         new T.Vector3().fromArray(item.bounds, 3),
       );
+      const pose = item.modelId && this.modelPoses.get(item.modelId);
+      return pose ? box.applyMatrix4(this.poseMatrix(pose)) : box;
+    }
     const box = new T.Box3();
     this.items
       .filter((i) => i.id === item.id && i.mesh)
@@ -688,7 +914,9 @@ export class Viewer {
     const mesh = hit.object as T.Mesh;
     const id = mesh.userData.ids?.[hit.faceIndex ?? 0] ?? mesh.userData.itemID;
     return (
-      this.itemMap.get(id) || this.items.find((i) => i.mesh === mesh) || null
+      this.itemMap.get(id + (mesh.userData.idOffset ?? 0)) ||
+      this.items.find((i) => i.mesh === mesh) ||
+      null
     );
   }
   pointerRay(e: { clientX: number; clientY: number }) {
@@ -882,6 +1110,7 @@ export class Viewer {
         this.start = snap.point.clone();
         this.startNormal.copy(snap.normal);
         this.startKind = snap.kind;
+        this.startAttachment = this.attachment(snap.point, snap.item?.modelId);
       } else {
         const value = this.start.distanceTo(snap.point);
         if (value < 1e-6) {
@@ -906,6 +1135,12 @@ export class Viewer {
           constraint: snap.resolved,
           yaw: this.yaw,
           projected: snap.projected,
+          attachmentA:
+            snap.resolved === "free" ? this.startAttachment : undefined,
+          attachmentB:
+            snap.resolved === "free"
+              ? this.attachment(snap.point, snap.item?.modelId)
+              : undefined,
         };
         this.marks.push({
           data,
@@ -959,16 +1194,27 @@ export class Viewer {
       this.onFaceCut();
       return;
     }
-    if (this.mode === "select") this.select(this.getItem(hit));
+    const modelId = hit.object.userData.modelId;
+    if (this.mode === "anchor") {
+      this.onAnchorPick(modelId, (this.snap(e)?.point ?? hit.point).toArray());
+    } else if (this.mode === "model") {
+      if (modelId) this.onModelPick(modelId);
+    } else if (this.mode === "select") {
+      this.select(this.getItem(hit));
+    }
   };
   doubleClick = (e: MouseEvent) => {
     if (e.button !== 0) return;
-    if (this.mode !== "select" && this.mode !== "pan") return;
+    if (!["select", "pan", "model"].includes(this.mode)) return;
     const hit = this.pick(e);
     if (!hit) return;
     const item = this.getItem(hit);
     if (!item) return;
-    this.controls.target.copy(this.elementBox(item).getCenter(new T.Vector3()));
+    const box =
+      this.mode === "model" && item.modelId
+        ? this.modelBox(item.modelId)
+        : this.elementBox(item);
+    this.controls.target.copy(box.getCenter(new T.Vector3()));
     this.pivot = this.controls.target.clone();
     this.onPivot(item.name);
     this.controls.update();
@@ -1059,6 +1305,7 @@ export class Viewer {
         lines.matrix.copy(mesh.matrixWorld);
         lines.matrixAutoUpdate = false;
         lines.userData.floor = mesh.userData.floor;
+        lines.userData.modelId = mesh.userData.modelId;
         lines.visible = mesh.visible;
         lines.renderOrder = 1;
         this.edgeLayer.add(lines);
@@ -1243,12 +1490,15 @@ export class Viewer {
     if (this.hidden.has(f)) this.hidden.delete(f);
     else this.hidden.add(f);
     this.model.children.forEach((o) => {
-      o.visible = !this.hidden.has(o.userData.floor);
+      o.visible = this.meshVisible(o);
     });
     for (const edge of this.edgeLayer.children)
-      edge.visible = !this.hidden.has(edge.userData.floor);
+      edge.visible = this.meshVisible(edge);
     this.scheduleSection();
-    if (this.selected && this.hidden.has(this.selected.floor))
+    if (
+      this.selected &&
+      this.hidden.has(floorKey(this.selected.floor, this.selected.modelId))
+    )
       this.select(null);
     this.render();
   }
@@ -1382,6 +1632,13 @@ export class Viewer {
       const p = this.screen(this.pivot);
       if (p.visible)
         svg += `<g class="orbit-pivot"><circle cx="${p.x}" cy="${p.y}" r="7"/><path d="M${p.x - 11} ${p.y}h22 M${p.x} ${p.y - 11}v22"/></g>`;
+    }
+    const anchor =
+      this.highlightedModel && this.modelPoses.get(this.highlightedModel);
+    if (anchor && anchor.visible) {
+      const p = this.screen(new T.Vector3().fromArray(anchor.position));
+      if (p.visible)
+        svg += `<g class="model-anchor"><circle cx="${p.x}" cy="${p.y}" r="6"/><path d="M${p.x - 9} ${p.y}h18 M${p.x} ${p.y - 9}v18"/></g>`;
     }
     this.overlay.innerHTML = svg;
     this.drawAxes();

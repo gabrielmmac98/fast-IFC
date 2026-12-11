@@ -1,3 +1,12 @@
+import { ModelPlacement } from "./ModelPlacement";
+import { stageIFC } from "./model-import";
+import { readProject, writeProject, type ProjectSettings } from "./project";
+import {
+  floorKey,
+  type ModelPose,
+  type SceneModel,
+  type StagedModel,
+} from "./model-data";
 import {
   initialRenderProfile,
   initialTheme,
@@ -48,6 +57,8 @@ import {
   Keyboard,
   SlidersHorizontal,
   Grid2X2,
+  GripVertical,
+  Save,
   Square,
   Sun,
   Moon,
@@ -59,7 +70,9 @@ export default function App() {
   const viewport = useRef<HTMLDivElement>(null),
     viewer = useRef<Viewer | null>(null),
     input = useRef<HTMLInputElement>(null),
-    worker = useRef<Worker | null>(null),
+    projectInput = useRef<HTMLInputElement>(null),
+    loadController = useRef<AbortController | null>(null),
+    toolbarDrag = useRef<{ dx: number; dy: number } | null>(null),
     cancelLoad = useRef<() => void>(() => {});
   const [items, setItems] = useState<Item[]>([]),
     [selected, setSelected] = useState<Item | null>(null),
@@ -97,13 +110,23 @@ export default function App() {
     [showFill, setShowFill] = useState(true),
     [showEdges, setShowEdges] = useState(false),
     [placements, setPlacements] = useState(0);
+  const [models, setModels] = useState<SceneModel[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [picking, setPicking] = useState<"source" | "target" | null>(null);
+  const [alignNorth, setAlignNorth] = useState(false);
+  const [importPosition, setImportPosition] = useState("shared");
+  const [importOptions, setImportOptions] = useState(false);
+  const [toolbar, setToolbar] = useState<ProjectSettings["toolbar"]>(null);
   useEffect(() => {
     if (!viewport.current) return;
     try {
       const v = new Viewer(viewport.current);
       viewer.current = v;
       setItems([...v.items]);
-      v.onSelect = setSelected;
+      v.onSelect = (item) => {
+        setSelected(item);
+        if (item?.modelId) setActiveId(item.modelId);
+      };
       v.onMeasure = (m) => setMeasurements((old) => [...old, m]);
       v.onInfo = setToast;
       v.onStats = setStats;
@@ -122,7 +145,7 @@ export default function App() {
         setMode("select");
       };
       return () => {
-        worker.current?.terminate();
+        loadController.current?.abort();
         v.dispose();
       };
     } catch {
@@ -161,6 +184,7 @@ export default function App() {
       if ((e.target as HTMLElement).matches("input,select,textarea")) return;
       if (e.key === "Escape") {
         setMode("select");
+        setPicking(null);
         viewer.current?.cancelMeasure();
         setHelp(false);
         setSettings(false);
@@ -179,104 +203,331 @@ export default function App() {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, []);
-  function load(file: File) {
-    if (!/\.ifc$/i.test(file.name)) {
-      setToast("Selecione um arquivo no formato .ifc");
-      return;
-    }
+  const activeModel = models.find((model) => model.id === activeId);
+  const chooseModel = (id: string) => {
+    setActiveId(id);
+    setTab("models");
+    setMode("model");
+    viewer.current?.highlightModel(id);
+  };
+  const applyPose = (id: string, pose: ModelPose) => {
+    const v = viewer.current;
+    if (!v || !models.some((model) => model.id === id)) return;
+    v.transformModel(id, pose);
+    setModels((current) =>
+      current.map((model) => (model.id === id ? { ...model, pose } : model)),
+    );
+    setMeasurements(v.measurementData());
+  };
+
+  useEffect(() => {
     const v = viewer.current;
     if (!v) return;
-    cancelLoad.current();
-    setBusy(true);
-    setProgress("Iniciando leitor IFC…");
-    setError("");
-    const w = new Worker(new URL("./ifc.worker.ts", import.meta.url), {
-      type: "module",
-    });
-    worker.current = w;
-    const staged = new T.Group();
-    let finished = false;
-    const fail = (message: string) => {
-      if (finished) return;
-      finished = true;
-      v.disposeGroup(staged);
-      setBusy(false);
-      setToast(message);
-      w.terminate();
-      cancelLoad.current = () => {};
-    };
-    cancelLoad.current = () =>
-      fail("Importação cancelada. O modelo anterior foi mantido.");
-    w.onerror = () => fail("Falha ao processar o IFC. Tente outro arquivo.");
-    w.onmessage = (event) => {
-      if (finished || worker.current !== w) return;
-      const data = event.data;
-      if (data.kind === "error") {
-        fail(`Não foi possível abrir: ${data.message}`);
+    v.onModelPick = chooseModel;
+    v.onAnchorPick = (id, point) => {
+      if (!activeModel || !picking) return;
+      if (picking === "source" && id !== activeModel.id) {
+        setToast("Clique em um ponto do modelo selecionado.");
         return;
       }
-      if (data.kind === "progress") setProgress(data.text);
-      if (data.kind === "batch") {
-        try {
-          v.addBatch(staged, data.data);
-        } catch (err) {
-          fail(
-            `Falha na geometria: ${err instanceof Error ? err.message : String(err)}`,
-          );
-        }
+      const pose = activeModel.pose;
+      const anchor =
+        picking === "source"
+          ? new T.Vector3()
+              .fromArray(point)
+              .applyMatrix4(v.poseMatrix(pose).invert())
+              .toArray()
+          : pose.anchor;
+      applyPose(activeModel.id, { ...pose, anchor, position: point });
+      setPicking(null);
+      setMode("model");
+    };
+  });
+
+  function describe(next: SceneModel[]) {
+    const single = next.length === 1 ? next[0] : null;
+    setName(single ? single.file.name.replace(/\.ifc$/i, "") : "Trabalho IFC");
+    setFileName(single?.file.name ?? `${next.length} modelos`);
+    setSchema(single?.schema ?? `${next.length} IFCs`);
+    setSize(
+      `${(next.reduce((bytes, model) => bytes + model.file.size, 0) / 1024 / 1024).toFixed(1)} MB`,
+    );
+    setPlacements(next.reduce((total, model) => total + model.placements, 0));
+  }
+
+  function restoreSettings(v: Viewer, saved: ProjectSettings) {
+    v.setYaw(saved.yaw);
+    v.reverse = saved.cut.reverse;
+    v.facePlane = saved.cut.face
+      ? new T.Plane(
+          new T.Vector3().fromArray(saved.cut.face.normal).normalize(),
+          saved.cut.face.constant,
+        )
+      : null;
+    v.showCutPlane = saved.showPlane;
+    v.cut(saved.cut.active, saved.cut.axis, saved.cut.percent);
+    v.setFill(saved.showFill);
+    v.setEdges(saved.showEdges);
+    v.snapEnabled = saved.snap;
+    v.setConstraint(saved.constraint);
+    v.restoreMeasurements(saved.measurements);
+    v.camera.position.fromArray(saved.camera);
+    v.controls.target.fromArray(saved.target);
+    v.controls.update();
+    v.pivot = saved.pivot ? new T.Vector3().fromArray(saved.pivot) : null;
+    setPivot(saved.pivotName);
+    setCut(saved.cut.active);
+    setAxis(saved.cut.axis);
+    setLevel(saved.cut.percent);
+    setReversed(saved.cut.reverse);
+    setShowPlane(saved.showPlane);
+    setShowFill(saved.showFill);
+    setShowEdges(saved.showEdges);
+    setSnap(saved.snap);
+    setConstraint(saved.constraint);
+    setMeasurements(saved.measurements);
+    setHidden(saved.hidden);
+    setProfile(saved.profile);
+    setTheme(saved.theme);
+    setToolbar(saved.toolbar);
+    setView(saved.view);
+    setExpanded(saved.expanded);
+    setTab(saved.tab);
+    setLeft(saved.left);
+    setAlignNorth(saved.alignNorth);
+    setImportPosition(saved.importPosition);
+    v.render();
+  }
+
+  async function load(files: File[], restoring = false) {
+    const v = viewer.current;
+    if (!v || !files.length || loadController.current) return;
+    if (!restoring && files.some((file) => !/\.ifc$/i.test(file.name))) {
+      setToast("Selecione arquivos no formato .ifc.");
+      return;
+    }
+    const controller = new AbortController();
+    loadController.current = controller;
+    cancelLoad.current = () => controller.abort();
+    setBusy(true);
+    setProgress(
+      restoring ? "Lendo arquivo de trabalho…" : "Iniciando leitor IFC…",
+    );
+    const staged: StagedModel[] = [];
+    try {
+      const project = restoring ? await readProject(files[0]) : null;
+      const incoming = project?.files ?? files;
+      for (const [index, file] of incoming.entries()) {
+        controller.signal.throwIfAborted();
+        const label = `${index + 1}/${incoming.length} · ${file.name}`;
+        setProgress(label);
+        staged.push(
+          await stageIFC(v, file, controller.signal, (progress) =>
+            setProgress(`${label} · ${progress}`),
+          ),
+        );
       }
-      if (data.kind === "done") {
-        if (!data.elements.length) {
-          fail("Nenhuma geometria encontrada.");
-          return;
-        }
-        v.adopt(staged, data.elements);
-        setItems([...v.items]);
-        setName(file.name.replace(/\.ifc$/i, ""));
-        setFileName(file.name);
-        setSchema(data.schema);
-        setSize(`${(file.size / 1024 / 1024).toFixed(1)} MB`);
-        setMeasurements([]);
-        setHidden([]);
+      controller.signal.throwIfAborted();
+      const next = project ? [] : [...models];
+      const firstOrigin = next[0]?.origin ?? staged[0].origin;
+      const reference = next.find((model) => model.north !== null);
+      const north =
+        reference?.north != null
+          ? reference.north + reference.pose.angle
+          : staged.find((model) => model.north !== null)?.north;
+      const additions = staged.map((model, index): SceneModel => {
+        const restored = project?.models[index];
+        const pose: ModelPose = restored?.pose ?? {
+          anchor: [0, 0, 0],
+          position:
+            importPosition === "shared"
+              ? new T.Vector3()
+                  .fromArray(model.origin)
+                  .sub(new T.Vector3().fromArray(firstOrigin))
+                  .toArray()
+              : [0, 0, 0],
+          angle:
+            alignNorth && north != null && model.north != null
+              ? (((north - model.north) % 360) + 360) % 360
+              : 0,
+          visible: true,
+        };
+        return {
+          id: restored?.id ?? crypto.randomUUID(),
+          file: incoming[index],
+          pose,
+          schema: model.schema,
+          north: model.north,
+          origin: model.origin,
+          placements: model.placements,
+        };
+      });
+      const reset = Boolean(project || !models.length);
+      if (reset) {
+        v.clear();
+        v.reverse = false;
+        v.facePlane = null;
+        v.showCutPlane = showPlane;
+        v.cut(false, "Z", 65);
+        v.setYaw(0);
         setCut(false);
         setAxis("Z");
+        setLevel(65);
         setReversed(false);
-        setPlacements(data.placements);
-        setBusy(false);
-        setView("iso");
-        setMode("select");
-        finished = true;
-        cancelLoad.current = () => {};
-        setToast(
-          `${data.elements.length.toLocaleString("pt-BR")} elementos · ${data.batches} grupos de desenho`,
-        );
-        w.terminate();
+        setMeasurements([]);
+        setHidden([]);
+        setExpanded([]);
       }
-    };
-    file
-      .arrayBuffer()
-      .then((buffer) => {
-        if (!finished) w.postMessage(buffer, [buffer]);
-      })
-      .catch(() => fail("Não foi possível ler o arquivo."));
+      if (project) v.hidden = new Set(project.settings.hidden);
+      for (const [index, model] of additions.entries())
+        v.appendModel(model.id, staged[index], model.pose);
+      next.push(...additions);
+      v.refreshModels(true);
+      if (project) restoreSettings(v, project.settings);
+      setModels(next);
+      setItems([...v.items]);
+      describe(next);
+      const savedId = project?.settings.activeModel;
+      setActiveId(
+        next.find((model) => model.id === savedId)?.id ??
+          (reset ? next[0].id : (activeId ?? next[0].id)),
+      );
+      setPicking(null);
+      const macro = project?.settings.tab === "models";
+      if (macro && savedId && next.some((model) => model.id === savedId))
+        v.highlightModel(savedId);
+      setMode(macro ? "model" : "select");
+      const missing = additions.filter((model) => model.north === null).length;
+      const northNotice =
+        alignNorth && missing
+          ? ` ${missing} sem norte informado, com orientação original.`
+          : next.length > 1 && !alignNorth
+            ? " Norte não realinhado. Confira as opções de importação e o posicionamento dos modelos."
+            : "";
+      setToast(
+        project
+          ? "Trabalho restaurado."
+          : `${additions.length} IFC(s) importado(s).${northNotice}`,
+      );
+    } catch (error) {
+      if (!controller.signal.aborted)
+        setToast(
+          `Não foi possível abrir: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      else setToast("Importação cancelada. A cena anterior foi preservada.");
+    } finally {
+      for (const model of staged) v.disposeGroup(model.group);
+      loadController.current = null;
+      setBusy(false);
+    }
+  }
+
+  function saveWork() {
+    const v = viewer.current;
+    if (!v || !models.length) return;
+    try {
+      const file = writeProject(models, {
+        activeModel: activeId,
+        camera: v.camera.position.toArray(),
+        target: v.controls.target.toArray(),
+        pivot: v.pivot?.toArray() ?? null,
+        pivotName: pivot,
+        yaw,
+        view: view as ProjectSettings["view"],
+        profile,
+        theme,
+        snap,
+        constraint,
+        toolbar,
+        hidden,
+        showPlane,
+        showFill,
+        showEdges,
+        expanded,
+        left,
+        alignNorth,
+        tab: tab as ProjectSettings["tab"],
+        importPosition: importPosition as ProjectSettings["importPosition"],
+        cut: {
+          active: cut,
+          reverse: reversed,
+          axis: axis as ProjectSettings["cut"]["axis"],
+          percent: level,
+          face: v.facePlane
+            ? {
+                normal: v.facePlane.normal.toArray(),
+                constant: v.facePlane.constant,
+              }
+            : null,
+        },
+        measurements: v.measurementData(),
+      });
+      const url = URL.createObjectURL(file);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${name}.ifcflow`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      setToast("Trabalho exportado com os IFCs e as configurações.");
+    } catch (error) {
+      setToast(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível salvar o trabalho.",
+      );
+    }
+  }
+
+  function removeModel(id: string) {
+    const v = viewer.current;
+    if (!v) return;
+    const next = models.filter((model) => model.id !== id);
+    v.removeModel(id);
+    if (!next.length) {
+      v.cut(false, "Z", 65);
+      v.demo();
+      v.reindex();
+      v.setEdges(showEdges);
+      setCut(false);
+      setAxis("Z");
+      setReversed(false);
+      setMeasurements([]);
+      setHidden([]);
+      setExpanded(["Térreo"]);
+      setName("Edifício Aurora");
+      setFileName("Edifício Aurora.ifc");
+      setSize("Gerado localmente");
+      setSchema("Modelo de demonstração");
+      setPlacements(0);
+    } else {
+      describe(next);
+      setMeasurements(v.measurementData());
+    }
+    setModels(next);
+    setItems([...v.items]);
+    setActiveId(next[0]?.id ?? null);
+    setPicking(null);
+    setMode("select");
   }
   const groups = useMemo(() => {
     const result = new Map<
       string,
-      { floor: string; categories: Map<string, Item[]> }
+      { floor: string; key: string; categories: Map<string, Item[]> }
     >();
     for (const item of items) {
-      let group = result.get(item.floor);
+      if (item.modelId && item.modelId !== activeId) continue;
+      const key = floorKey(item.floor, item.modelId);
+      let group = result.get(key);
       if (!group) {
-        group = { floor: item.floor, categories: new Map() };
-        result.set(item.floor, group);
+        group = { key, floor: item.floor, categories: new Map() };
+        result.set(key, group);
       }
       const category = group.categories.get(item.type) || [];
       category.push(item);
       group.categories.set(item.type, category);
     }
     return [...result.values()];
-  }, [items]);
+  }, [items, activeId]);
   const floors = useMemo(() => groups.map((g) => g.floor), [groups]),
     count = items.length;
   const visibleGroups = useMemo(() => {
@@ -296,6 +547,12 @@ export default function App() {
   }, [groups, search]);
   const chooseMode = (m: string) => {
     setMode(m);
+    setPicking(null);
+    if (m === "model") setTab("models");
+    if (m === "select") {
+      viewer.current?.highlightModel(null);
+      setTab("properties");
+    }
     if (m === "measure") setTab("measure");
     if (m === "align" || m === "cut-face") setTab("cuts");
   };
@@ -445,37 +702,96 @@ export default function App() {
         </div>
         <div className="project-actions">
           <button
-            className="button light"
-            onClick={() => {
-              viewer.current?.fit();
-              setView("iso");
-              setToast("Visualização redefinida");
-            }}
+            className="button light reset-view"
+            onClick={() => viewer.current?.fit()}
           >
             <RotateCcw size={15} />
             Redefinir vista
           </button>
+          <button
+            className="button light work-action"
+            disabled={busy}
+            onClick={() => projectInput.current?.click()}
+          >
+            <FolderOpen size={15} />
+            Abrir trabalho
+          </button>
+          <button
+            className="button light work-action"
+            disabled={busy || !models.length}
+            onClick={saveWork}
+          >
+            <Save size={15} />
+            Salvar trabalho
+          </button>
+          <input
+            ref={projectInput}
+            type="file"
+            accept=".ifcflow"
+            hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) void load([file], true);
+              e.target.value = "";
+            }}
+          />
           <button
             className="button primary"
             disabled={busy}
             onClick={() => input.current?.click()}
           >
             <FolderOpen size={17} />
-            {busy ? "Abrindo modelo..." : "Abrir arquivo IFC"}
-            <span className="button-key">
-              <ArrowUpRight size={15} />
-            </span>
+            {busy ? "Importando…" : "Importar IFCs"}
           </button>
           <input
             ref={input}
             type="file"
             accept=".ifc"
+            multiple
             hidden
             onChange={(e) => {
-              if (e.target.files?.[0]) load(e.target.files[0]);
+              if (e.target.files?.length) void load(Array.from(e.target.files));
               e.target.value = "";
             }}
           />
+          <button
+            className="button light import-settings-button"
+            aria-label="Opções de importação"
+            aria-expanded={importOptions}
+            onClick={() => setImportOptions(!importOptions)}
+          >
+            <Settings2 size={16} />
+          </button>
+          {importOptions && (
+            <div className="import-options settings-popover">
+              <strong>Importação IFC</strong>
+              <label>
+                <span>Alinhar pelo norte do IFC</span>
+                <input
+                  type="checkbox"
+                  checked={alignNorth}
+                  onChange={(e) => setAlignNorth(e.target.checked)}
+                />
+              </label>
+              <p>
+                Usa o TrueNorth do primeiro IFC que informar o norte. Arquivos
+                sem esse dado mantêm sua orientação.
+              </p>
+              <label htmlFor="import-position">Posição inicial</label>
+              <select
+                id="import-position"
+                value={importPosition}
+                onChange={(e) => setImportPosition(e.target.value)}
+              >
+                <option value="shared">Manter coordenadas relativas</option>
+                <option value="overlap">Sobrepor origens locais</option>
+              </select>
+              <p>
+                Use coordenadas relativas para modelos exportados na mesma base.
+                Você pode ajustar cada modelo depois.
+              </p>
+            </div>
+          )}
         </div>
       </section>
       <main className={`main ${!left ? "no-left" : ""}`}>
@@ -499,12 +815,30 @@ export default function App() {
             />
             <span>⌕</span>
           </label>
-          <div className="tree-root">
-            <ChevronDown size={14} />
-            <Box size={17} />
-            <strong>{fileName}</strong>
-            <span className="tiny-dot" />
-          </div>
+          {models.length > 0 ? (
+            <div className="model-list" aria-label="Modelos carregados">
+              {models.map((model) => (
+                <button
+                  className={activeId === model.id ? "active" : ""}
+                  key={model.id}
+                  aria-label={`Selecionar modelo ${model.file.name}`}
+                  onClick={() => chooseModel(model.id)}
+                >
+                  {model.pose.visible ? (
+                    <Box size={15} />
+                  ) : (
+                    <EyeOff size={15} />
+                  )}
+                  <span title={model.file.name}>{model.file.name}</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="tree-root">
+              <Box size={17} />
+              <strong>{fileName}</strong>
+            </div>
+          )}
           <div className="tree">
             <div className="tree-site">
               <ChevronDown size={13} />
@@ -513,21 +847,21 @@ export default function App() {
               <span className="count">{count}</span>
             </div>
             {visibleGroups.map((g) => (
-              <div className="floor-group" key={g.floor}>
+              <div className="floor-group" key={g.key}>
                 <div
-                  className={`floor ${expanded.includes(g.floor) ? "open" : ""}`}
+                  className={`floor ${expanded.includes(g.key) ? "open" : ""}`}
                 >
                   <button
                     className="floor-label"
                     onClick={() =>
                       setExpanded((old) =>
-                        old.includes(g.floor)
-                          ? old.filter((x) => x !== g.floor)
-                          : [...old, g.floor],
+                        old.includes(g.key)
+                          ? old.filter((x) => x !== g.key)
+                          : [...old, g.key],
                       )
                     }
                   >
-                    {expanded.includes(g.floor) ? (
+                    {expanded.includes(g.key) ? (
                       <ChevronDown size={13} />
                     ) : (
                       <ChevronRight size={13} />
@@ -537,17 +871,17 @@ export default function App() {
                   </button>
                   <button
                     className="tree-eye"
-                    aria-label={`${hidden.includes(g.floor) ? "Mostrar" : "Ocultar"} ${g.floor}`}
-                    onClick={() => toggle(g.floor)}
+                    aria-label={`${hidden.includes(g.key) ? "Mostrar" : "Ocultar"} ${g.floor}`}
+                    onClick={() => toggle(g.key)}
                   >
-                    {hidden.includes(g.floor) ? (
+                    {hidden.includes(g.key) ? (
                       <EyeOff size={14} />
                     ) : (
                       <Eye size={14} />
                     )}
                   </button>
                 </div>
-                {expanded.includes(g.floor) && (
+                {expanded.includes(g.key) && (
                   <div className="categories">
                     {g.categories.map(([type, list]) => (
                       <button
@@ -573,35 +907,17 @@ export default function App() {
               <p className="empty-search">Nenhum elemento encontrado.</p>
             )}
           </div>
-          <div className="left-bottom">
-            <div className="model-summary">
-              <div className="summary-icon">
-                <FileBox size={21} />
-              </div>
-              <div>
-                <strong>Seu projeto, sem barreiras.</strong>
-                <p>Compatível com IFC 2x3 e IFC 4</p>
-              </div>
-            </div>
-            <div className="exporters">
-              <span>Archicad</span>
-              <i />
-              <span>Revit</span>
-              <i />
-              <span>Eberick</span>
-            </div>
-            <div className="privacy-note">
-              <CheckCheck size={14} />
-              Seus arquivos ficam no seu dispositivo.
-            </div>
-          </div>
         </aside>
         <section
           className="canvas-panel"
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             e.preventDefault();
-            if (e.dataTransfer.files[0]) load(e.dataTransfer.files[0]);
+            const files = Array.from(e.dataTransfer.files);
+            void load(
+              files,
+              files.length === 1 && /\.ifcflow$/i.test(files[0].name),
+            );
           }}
         >
           <div className={`viewport ${mode}`} ref={viewport} />
@@ -642,9 +958,72 @@ export default function App() {
               </select>
             </label>
           </div>
-          <div className="floating-toolbar">
+          <div
+            className="floating-toolbar"
+            style={
+              toolbar
+                ? {
+                    left: `clamp(148px, ${toolbar[0] * 100}%, calc(100% - 148px))`,
+                    top: `clamp(4px, ${toolbar[1] * 100}%, calc(100% - 48px))`,
+                  }
+                : undefined
+            }
+          >
+            <button
+              className="toolbar-grip"
+              aria-label="Mover barra de ferramentas"
+              title="Arraste · duplo clique para repor"
+              onDoubleClick={() => setToolbar(null)}
+              onPointerDown={(e) => {
+                const bar =
+                  e.currentTarget.parentElement!.getBoundingClientRect();
+                toolbarDrag.current = {
+                  dx: e.clientX - (bar.left + bar.width / 2),
+                  dy: e.clientY - bar.top,
+                };
+                e.currentTarget.setPointerCapture(e.pointerId);
+              }}
+              onPointerMove={(e) => {
+                const drag = toolbarDrag.current;
+                if (!drag) return;
+                const panel =
+                  e.currentTarget.parentElement!.parentElement!.getBoundingClientRect();
+                if (!panel.width || !panel.height) return;
+                const clamp = (value: number) =>
+                  Math.max(0, Math.min(1, value));
+                setToolbar([
+                  clamp((e.clientX - panel.left - drag.dx) / panel.width),
+                  clamp((e.clientY - panel.top - drag.dy) / panel.height),
+                ]);
+              }}
+              onLostPointerCapture={() => {
+                toolbarDrag.current = null;
+              }}
+              onKeyDown={(e) => {
+                const delta: Record<string, [number, number]> = {
+                  ArrowLeft: [-0.03, 0],
+                  ArrowRight: [0.03, 0],
+                  ArrowUp: [0, -0.03],
+                  ArrowDown: [0, 0.03],
+                };
+                if (e.key === "Home") {
+                  e.preventDefault();
+                  setToolbar(null);
+                }
+                if (!delta[e.key]) return;
+                e.preventDefault();
+                const [x, y] = toolbar ?? [0.5, 0.08];
+                setToolbar([
+                  Math.max(0, Math.min(1, x + delta[e.key][0])),
+                  Math.max(0, Math.min(1, y + delta[e.key][1])),
+                ]);
+              }}
+            >
+              <GripVertical size={16} />
+            </button>
             {[
               { id: "select", icon: MousePointer2, label: "Selecionar (V)" },
+              { id: "model", icon: Box, label: "Selecionar modelo inteiro" },
               {
                 id: "pan",
                 icon: Hand,
@@ -888,17 +1267,37 @@ export default function App() {
           </div>
           <div className="navigation-hint">
             <MousePointer2 size={12} />
-            <span>Arraste para orbitar · duplo clique: pivô</span>
+            <span>Arraste para orbitar · duplo clique para definir o pivô</span>
             <i />
-            Scroll pressionado + arraste: pan
+            Botão do meio para mover
             <i />
-            Roda: zoom
+            Roda para zoom
           </div>
+          {picking && mode === "anchor" && (
+            <div className="mode-hint alignment-hint">
+              <MousePointer2 size={14} />
+              {picking === "source"
+                ? "Clique no ponto de ancoragem do modelo."
+                : "Clique no destino da âncora."}
+            </div>
+          )}
         </section>
         <aside
           className={`right-panel ${tab !== "properties" ? "active-tool" : ""}`}
         >
           <div className="right-tabs">
+            {models.length > 0 && (
+              <button
+                className={tab === "models" ? "active" : ""}
+                onClick={() => {
+                  if (activeId) chooseModel(activeId);
+                  else chooseMode("model");
+                }}
+              >
+                Modelos
+              </button>
+            )}
+
             <button
               className={tab === "properties" ? "active" : ""}
               onClick={() => setTab("properties")}
@@ -919,6 +1318,30 @@ export default function App() {
               Cortes
             </button>
           </div>
+          {tab === "models" && (
+            <div className="tool-panel">
+              {activeModel ? (
+                <ModelPlacement
+                  key={activeModel.id}
+                  model={activeModel}
+                  picking={mode === "anchor" ? picking : null}
+                  onChange={(pose) => applyPose(activeModel.id, pose)}
+                  onAnchor={() => {
+                    setPicking("source");
+                    setMode("anchor");
+                  }}
+                  onMove={() => {
+                    setPicking("target");
+                    setMode("anchor");
+                  }}
+                  onFocus={() => viewer.current?.focusModel(activeModel.id)}
+                  onRemove={() => removeModel(activeModel.id)}
+                />
+              ) : (
+                <p>Importe um IFC para posicionar um modelo.</p>
+              )}
+            </div>
+          )}
           {tab === "properties" && (
             <>
               <div className="object-card">
@@ -961,7 +1384,7 @@ export default function App() {
                     <dt>{selected ? "Express ID" : "Esquema"}</dt>
                     <dd>
                       {selected
-                        ? `#${selected.id}`
+                        ? `#${selected.expressId ?? selected.id}`
                         : schema.includes("demonstração")
                           ? "Demonstração"
                           : schema}
@@ -1301,16 +1724,6 @@ export default function App() {
             </div>
           )}
           <div className="right-bottom">
-            <div className="eco-card">
-              <span>
-                <Leaf size={18} />
-              </span>
-              <div>
-                <strong>Leve por natureza.</strong>
-                <p>Mais projeto. Menos processamento.</p>
-              </div>
-              <span className="eco-indicator" />
-            </div>
             <button className="help-link" onClick={() => setHelp(true)}>
               <HelpCircle size={14} />
               Primeiros passos
@@ -1343,7 +1756,7 @@ export default function App() {
             <Keyboard size={14} />
             Atalhos
           </span>
-          <b>v2.2</b>
+          <b>v2.3</b>
         </div>
       </footer>
       {toast && (

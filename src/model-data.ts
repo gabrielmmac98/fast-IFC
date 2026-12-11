@@ -18,3 +18,30 @@ export type BatchData = {
   ranges: { id: number; start: number; count: number }[];
   bvh: SerializedBVH;
 };
+
+export type Vec3 = [number, number, number];
+export type ModelPose = {
+  position: Vec3;
+  anchor: Vec3;
+  angle: number;
+  visible: boolean;
+};
+export type SceneModel = {
+  id: string;
+  file: File;
+  pose: ModelPose;
+  schema: string;
+  north: number | null;
+  origin: Vec3;
+  placements: number;
+};
+export type StagedModel = {
+  group: import("three").Group;
+  elements: ElementData[];
+  schema: string;
+  north: number | null;
+  origin: Vec3;
+  placements: number;
+};
+export const floorKey = (floor: string, modelId?: string) =>
+  modelId ? JSON.stringify([modelId, floor]) : floor;

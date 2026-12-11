@@ -1,6 +1,6 @@
 {
   "name": "ifc-flow",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 3000",
@@ -22,7 +22,8 @@
     "three-mesh-bvh": "^0.10.1",
     "typescript": "latest",
     "vite": "latest",
-    "web-ifc": "latest"
+    "web-ifc": "latest",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@playwright/test": "latest"

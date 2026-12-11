@@ -72,3 +72,42 @@
 [data-theme="dark"] .switch.checked { background: #2e936e; }
 [data-theme="dark"] .dimension-value { fill: #e7fff4; stroke: #162722; }
 [data-theme="dark"] .dimension line { stroke: #78d9b4; }
+
+.projectbar { position: relative; height: 64px; }
+.project-actions { gap: 7px; }
+.project-actions .work-action { display: flex; }
+.import-options { top: calc(100% - 8px); z-index: 9; }
+.import-options select, .placement-panel input {
+  width: 100%; padding: 6px; border: 1px solid var(--line); border-radius: 5px;
+  background: Canvas; color: CanvasText; font: inherit;
+}
+.import-options label[for] { display: block; margin-bottom: 5px; }
+.model-list { max-height: 32%; overflow: auto; margin: 0 10px; }
+.model-list button {
+  display: flex; gap: 7px; align-items: center; width: 100%; text-align: left;
+  background: transparent; padding: 7px; border-radius: 6px; font: inherit;
+}
+.model-list button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-list button.active, .model-list button:hover { background: color-mix(in srgb, var(--green) 16%, transparent); }
+.right-tabs { gap: 9px; }
+.floating-toolbar { top: 52px; z-index: 3; }
+.floating-toolbar .toolbar-grip { width: 19px; touch-action: none; cursor: grab; }
+.floating-toolbar .toolbar-grip:active { cursor: grabbing; }
+.model-anchor { stroke: #0e83cb; stroke-width: 1.5; fill: none; }
+.viewport.anchor { cursor: crosshair; }
+.placement-panel p { overflow-wrap: anywhere; }
+.placement-panel small { display: block; margin-bottom: 12px; opacity: .8; }
+.placement-fields, .placement-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 8px 0; }
+.placement-fields label { font-size: 11px; }
+.placement-fields input { margin-top: 2px; }
+.placement-actions button { justify-content: flex-start; padding-inline: 6px; }
+.placement-actions button[aria-pressed="true"] { outline: 1px solid var(--green); }
+@media (max-width: 720px) {
+  .projectbar { flex-wrap: wrap; height: auto; padding-block: 8px; gap: 7px; }
+  .project-actions { margin-left: 0; }
+  .floating-toolbar { gap: 2px; }
+}
+.right-bottom { padding-top: 0; }
+@media (max-width: 720px) {
+  .project-actions .reset-view { display: none; }
+}

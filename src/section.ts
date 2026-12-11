@@ -162,7 +162,10 @@ export function buildSection(meshes: T.Object3D[], plane: T.Plane): Section {
       if (!segment) return;
       segment.a.applyMatrix4(mesh.matrixWorld);
       segment.b.applyMatrix4(mesh.matrixWorld);
-      const id = mesh.userData.ids?.[index] ?? mesh.userData.itemID ?? mesh;
+      const id =
+        (mesh.userData.ids
+          ? mesh.userData.ids[index] + (mesh.userData.idOffset ?? 0)
+          : mesh.userData.itemID) ?? mesh;
       const list = elements.get(id);
       if (list) list.push(segment);
       else elements.set(id, [segment]);

@@ -51,7 +51,7 @@ test("snaps com cotas na tela, restrição, remoção e pivô por duplo clique",
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("http://localhost:3000");
   await page
-    .locator("input[type=file]")
+    .locator("input[accept='.ifc']")
     .setInputFiles("tests/rotated.ifc");
   await expect(page.locator("h1")).toHaveText("rotated", { timeout: 30000 });
   const box = (await page.locator(".viewport").boundingBox())!;
@@ -91,7 +91,7 @@ test("face define alinhamento e corte, e qualidade muda a resolução em monitor
 }) => {
   await page.goto("http://localhost:3000");
   await page
-    .locator("input[type=file]")
+    .locator("input[accept='.ifc']")
     .setInputFiles("tests/rotated.ifc");
   await expect(page.locator("h1")).toHaveText("rotated", { timeout: 30000 });
   await page
@@ -144,7 +144,7 @@ test("15360 elementos são agrupados, com identidade e pavimentos preservados", 
   page.on("pageerror", (e) => errors.push(e.message));
   const at = Date.now();
   await page
-    .locator("input[type=file]")
+    .locator("input[accept='.ifc']")
     .setInputFiles(join(tmpdir(), "ifc-stress-15360.ifc"));
   await expect(page.locator("h1")).toHaveText("ifc-stress-15360", {
     timeout: 90000,
