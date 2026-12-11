@@ -1,4 +1,4 @@
-# Fast IFC 2.6.0
+# Fast IFC 2.6.1
 
 Visualizador IFC em português com importação local, cortes orientados por faces e cotas com snap. React, Three.js, three-mesh-bvh e web-ifc (WebAssembly).
 
@@ -13,13 +13,13 @@ Porta 3000. `npm run build` gera `dist/`, que deve ser servido por HTTP junto co
 
 ## Aplicativo Windows
 
-Abra `Fast-IFC-2.6.0-Windows-x64.exe` no Windows 10/11 de 64 bits. O executável é portátil e inclui o visualizador e o leitor IFC. Usa o Microsoft Edge WebView2 Runtime em uma janela própria e funciona offline com o runtime instalado. Se precisar instalar o runtime, use o [instalador oficial da Microsoft](https://aka.ms/webview2). O executável não tem assinatura Authenticode.
+Abra `Fast-IFC-2.6.1-Windows-x64.exe` no Windows 10/11 de 64 bits. O executável é portátil e inclui o visualizador e o leitor IFC. Usa o Microsoft Edge WebView2 Runtime em uma janela própria e funciona offline com o runtime instalado. Se precisar instalar o runtime, use o [instalador oficial da Microsoft](https://aka.ms/webview2). O executável não tem assinatura Authenticode.
 
-Para compilar, instale Node.js 22.12+ e Go 1.25+, depois execute `npm ci` e `npm run package:windows`. O pacote é gerado em `delivery/Fast-IFC-2.6.0-Windows-x64.exe`. O comando aceita compilação cruzada no Linux. O visualizador embutido é servido em `127.0.0.1:32150` somente enquanto a janela está aberta, para o worker IFC e o WebAssembly compartilharem a origem. O perfil do WebView2 fica na pasta local de cache do usuário.
+Para compilar, instale Node.js 22.12+ e Go 1.25+, depois execute `npm ci` e `npm run package:windows`. O pacote é gerado em `delivery/Fast-IFC-2.6.1-Windows-x64.exe`. O comando aceita compilação cruzada no Linux. O visualizador embutido é servido em `127.0.0.1:32150` somente enquanto a janela está aberta, para o worker IFC e o WebAssembly compartilharem a origem. O perfil do WebView2 fica na pasta local de cache do usuário.
 
 ## Versão local
 
-`npm run package:local` prepara `delivery/Fast-IFC-Local-v2.6.0/`. Requer Node.js 22+ no computador do usuário, mas não requer instalar dependências, internet nem login. Extraia para uma pasta nova, feche o terminal da versão anterior e execute `Iniciar-Windows.bat`. No macOS/Linux, execute `node iniciar.mjs` na pasta extraída.
+`npm run package:local` prepara `delivery/Fast-IFC-Local-v2.6.1/`. Requer Node.js 22+ no computador do usuário, mas não requer instalar dependências, internet nem login. Extraia para uma pasta nova, feche o terminal da versão anterior e execute `Iniciar-Windows.bat`. No macOS/Linux, execute `node iniciar.mjs` na pasta extraída.
 
 O servidor usa somente módulos internos do Node.js e escuta em `127.0.0.1`. Abre o navegador automaticamente na porta 3210, ou numa porta livre até 3220. Mantenha o terminal aberto durante o uso; feche-o para encerrar. O pacote remove fontes externas e inclui as licenças das bibliotecas.
 
@@ -104,7 +104,7 @@ O preenchimento do corte acompanha a cor de cada modelo destacado, inclusive ao 
 
 O botão **Mover IFC** da barra flutuante (ou do painel Modelos) move o IFC ativo sem redefinir a âncora local. Selecione o ponto de origem nesse IFC e aponte o destino: snaps e indicadores são os mesmos da medição. Uma cópia translúcida mostra a posição proposta sem alterar o IFC até a confirmação. O destino pode estar em outro modelo ou no plano de movimento no espaço livre.
 
-Selecione **Livre**, **Ortho**, um eixo **X/Y/Z**, plano horizontal ou plano da face. **Shift** usa ortho enquanto aponta; **X**, **Y** e **Z** travam os eixos do referencial de trabalho. Digite a distância na direção indicada e confirme com **Enter** ou **Confirmar movimento**: são aceitos `0,05m`, `0.05`, `5 cm`, `50 mm` e valores negativos. O campo vazio usa a distância até o cursor. É possível começar a digitar diretamente após escolher o ponto inicial. **Esc** ou **Cancelar movimento** removem a prévia sem alterar a posição nem criar cotas.
+Selecione **Livre**, **Ortho**, um eixo **X/Y/Z**, plano horizontal ou plano da face. **Shift** usa ortho enquanto aponta; **X**, **Y** e **Z** travam os eixos do referencial de trabalho. A distância aparece em um campo sobre a própria cota na vista 3D. Comece a digitar para editar esse campo e confirme com **Enter** ou pelo ícone de confirmação ao lado da medida: são aceitos `0,05m`, `0.05`, `5 cm`, `50 mm` e valores negativos. O campo vazio usa a distância até o cursor. Ao começar a digitar, a direção indicada e a posição do campo ficam travadas até confirmar ou cancelar, mesmo que o cursor se mova. A janela de opções mantém apenas a escolha de direção e o cancelamento. É possível começar a digitar diretamente após escolher o ponto inicial. **Esc** ou **Cancelar movimento** removem a prévia sem alterar a posição nem criar cotas.
 
 **Restaurar posição**, no painel da âncora, devolve a âncora ao último ponto confirmado por **Definir âncora** ou **Mover até ponto**; se nenhum ponto foi definido, usa a posição anterior ao primeiro movimento livre. A rotação atual e a âncora local são mantidas. A posição de restauração também fica no trabalho salvo.
 

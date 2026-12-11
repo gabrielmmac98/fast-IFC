@@ -95,6 +95,8 @@ export class Viewer {
   moveConstraint: Constraint = "free";
   moveDistance: number | null = null;
   moveDistanceValid = true;
+  moveDistanceEditing = false;
+  moveDistanceLabel: HTMLFormElement | null = null;
   moveLastSnap: Snap | null = null;
   movePreview = new T.Group();
   onMoveStart: () => void = () => {};
@@ -183,7 +185,7 @@ export class Viewer {
     this.controls.enableDamping = false;
     this.controls.maxPolarAngle = Math.PI * 0.98;
     this.controls.addEventListener("change", () => {
-      this.hover = null;
+      if (!this.moveDistanceEditing) this.hover = null;
       this.render();
     });
     this.controls.addEventListener("start", () => {
@@ -235,7 +237,7 @@ export class Viewer {
     this.resize.observe(el);
     this.renderer.domElement.addEventListener("pointerdown", (e) => {
       this.down = { x: e.clientX, y: e.clientY };
-      this.hover = null;
+      if (!this.moveDistanceEditing) this.hover = null;
       this.render();
     });
     this.renderer.domElement.addEventListener("click", this.click);
@@ -1080,6 +1082,7 @@ export class Viewer {
 
   move = (e: PointerEvent) => {
     if (
+      (this.mode === "move-model" && this.moveDistanceEditing) ||
       !["measure", "anchor", "move-model"].includes(this.mode) ||
       e.buttons ||
       (this.mode === "measure" && performance.now() - this.lastPointer < 35)
@@ -1152,6 +1155,7 @@ export class Viewer {
       return;
     }
     if (this.mode === "move-model") {
+      if (this.start && this.moveDistanceEditing) { this.confirmMove(); return; }
       const snap = this.snap(e);
       if (!snap) return;
       this.hover = snap;
@@ -1263,6 +1267,8 @@ export class Viewer {
     this.render();
   }
   cancelMeasure() {
+    this.moveDistanceEditing = false;
+    if (this.moveDistanceLabel) this.moveDistanceLabel.style.display = "none";
     this.clearMovePreview();
     this.moveLastSnap = null;
     this.start = null;
@@ -1632,6 +1638,8 @@ export class Viewer {
       h = this.el.clientHeight;
     this.overlay.setAttribute("viewBox", `0 0 ${w} ${h}`);
     let svg = "";
+    if (this.moveDistanceLabel && !(this.mode === "move-model" && this.start && (this.hover || this.moveDistanceEditing)))
+      this.moveDistanceLabel.style.display = "none";
     const marker = (p: T.Vector3, kind = "Face", live = false) => {
       const s = this.screen(p);
       if (!s.visible) return "";
@@ -1658,7 +1666,19 @@ export class Viewer {
       const padding = label.length * 3.5;
       const x = Math.max(padding, Math.min(w - padding, mid.x));
       const y = Math.max(12, Math.min(h - 2, mid.y - 8));
-      return `<g class="dimension ${live ? "live" : ""}" data-measure-id="${data?.id ?? "preview"}"><line x1="${p.x}" y1="${p.y}" x2="${q.x}" y2="${q.y}"/>${marker(a)}${marker(b)}${mid.visible ? `<text class="dimension-value" x="${x}" y="${y}" text-anchor="middle">${esc(label)}<title>${projected ? "Distância projetada" : "Distância medida"}</title></text>` : ""}</g>`;
+      const inlineInput = live && this.mode === "move-model" && this.moveDistanceLabel;
+      if (inlineInput) {
+        inlineInput.style.display = mid.visible || this.moveDistanceEditing ? "flex" : "none";
+        if (!this.moveDistanceEditing) {
+          inlineInput.style.left = `${Math.max(65, Math.min(w - 65, x))}px`;
+          inlineInput.style.top = `${Math.max(20, Math.min(h - 30, y - 4))}px`;
+        }
+        // Avoid capturing the pointer over the base point for short movements.
+        inlineInput.style.pointerEvents = this.moveDistanceEditing || Math.hypot(p.x - q.x, p.y - q.y) > 150 ? "auto" : "none";
+        const input = inlineInput.querySelector("input");
+        if (input) input.placeholder = `${value.toFixed(3)} m`;
+      }
+      return `<g class="dimension ${live ? "live" : ""}" data-measure-id="${data?.id ?? "preview"}"><line x1="${p.x}" y1="${p.y}" x2="${q.x}" y2="${q.y}"/>${marker(a)}${marker(b)}${mid.visible && !inlineInput ? `<text class="dimension-value" x="${x}" y="${y}" text-anchor="middle">${esc(label)}<title>${projected ? "Distância projetada" : "Distância medida"}</title></text>` : ""}</g>`;
     };
     for (const mark of this.marks) svg += line(mark.start, mark.end, mark.data);
     if (this.start) {

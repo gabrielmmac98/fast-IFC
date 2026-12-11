@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 
-const app = spawn(process.execPath, [fileURLToPath(new URL('../delivery/Fast-IFC-Local-v2.6.0/iniciar.mjs', import.meta.url)), '--no-open'], { stdio: ['ignore', 'pipe', 'inherit'] });
+const app = spawn(process.execPath, [fileURLToPath(new URL('../delivery/Fast-IFC-Local-v2.6.1/iniciar.mjs', import.meta.url)), '--no-open'], { stdio: ['ignore', 'pipe', 'inherit'] });
 let browser;
 try {
   const url = await new Promise((resolve, reject) => {

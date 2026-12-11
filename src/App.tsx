@@ -88,6 +88,7 @@ export default function App() {
     projectInput = useRef<HTMLInputElement>(null),
     replacementInput = useRef<HTMLInputElement>(null),
     moveDistanceInput = useRef<HTMLInputElement>(null),
+    moveDistanceLabel = useRef<HTMLFormElement>(null),
     loadController = useRef<AbortController | null>(null),
     toolbarDrag = useRef<{ dx: number; dy: number } | null>(null),
     cancelLoad = useRef<() => void>(() => {}),
@@ -239,7 +240,10 @@ export default function App() {
         }
         if (e.key === "Enter") { e.preventDefault(); v.confirmMove(); return; }
         if (v.start && /^[0-9.,+-]$/.test(e.key)) {
-          e.preventDefault(); setMoveDistanceDraft(e.key); moveDistanceInput.current?.focus(); return;
+          e.preventDefault();
+          v.moveDistanceLabel = moveDistanceLabel.current;
+          v.drawOverlay();
+          moveDistanceInput.current?.focus(); setMoveDistanceDraft(e.key); return;
         }
       }
       if (e.key === "Escape") {
@@ -452,6 +456,13 @@ export default function App() {
       viewer.current?.setMoveOptions(moveConstraint, null, false);
     }
   }, [moveConstraint, moveDistanceDraft]);
+
+  useEffect(() => {
+    const v = viewer.current;
+    if (!v) return;
+    v.moveDistanceLabel = moveDistanceLabel.current;
+    v.render();
+  }, [mode, moveStarted]);
 
   function startModelMove() {
     if (!activeModel || !activeModel.pose.visible) { setToast("Selecione um IFC visível na lista de modelos."); return; }
@@ -1715,16 +1726,24 @@ export default function App() {
             Roda para zoom
           </div>
           {mode === "move-model" && (
-            <form className="move-model-panel" onSubmit={(e) => { e.preventDefault(); viewer.current?.confirmMove(); }}>
+            <div className="move-model-panel">
               <strong>Mover IFC · {activeModel?.file.name}</strong>
-              <p>{moveStarted ? "Aponte o destino ou digite a distância na direção indicada. Shift ativa ortho." : "Clique no ponto de origem do IFC. Esc cancela."}</p>
+              <p>{moveStarted ? "Aponte a direção e digite na cota. Enter move; Esc cancela. Shift ativa ortho." : "Clique no ponto de origem do IFC. Esc cancela."}</p>
               <label>Direção <select aria-label="Direção do movimento" value={moveConstraint} onChange={(e) => setMoveConstraint(e.target.value as Constraint)}>
                 <option value="free">Livre</option><option value="ortho">Ortho</option><option value="X">Eixo X</option><option value="Y">Eixo Y</option><option value="Z">Eixo Z</option><option value="horizontal">Plano horizontal</option><option value="face">Plano da face</option>
               </select></label>
-              <label>Distância <input ref={moveDistanceInput} aria-label="Distância do movimento" inputMode="decimal" placeholder="Ex.: 0,05 m" value={moveDistanceDraft} onChange={(e) => setMoveDistanceDraft(e.target.value)} aria-invalid={!!moveDistanceError} /></label>
-              {moveDistanceError && <p role="alert">{moveDistanceError}</p>}
-              <div><button className="button primary" disabled={!moveStarted || !!moveDistanceError} type="submit">Confirmar movimento</button>
-                <button className="button light" type="button" onClick={() => setMode("select")}>Cancelar movimento</button></div>
+              <button className="button light" type="button" onClick={() => setMode("select")}>Cancelar movimento</button>
+            </div>
+          )}
+          {mode === "move-model" && (
+            <form className="move-distance-inline" ref={moveDistanceLabel} style={{ display: "none" }}
+              onSubmit={(event) => { event.preventDefault(); viewer.current?.confirmMove(); }}>
+              <input ref={moveDistanceInput} aria-label="Distância do movimento" title="Digite a distância e pressione Enter" inputMode="decimal"
+                value={moveDistanceDraft} onChange={(event) => setMoveDistanceDraft(event.target.value)} aria-invalid={!!moveDistanceError}
+                onFocus={() => { if (viewer.current) viewer.current.moveDistanceEditing = true; }}
+                />
+              <button type="submit" aria-label="Confirmar movimento" title="Enter para mover" disabled={!!moveDistanceError}><Check size={14} /></button>
+              {moveDistanceError && <span role="alert">{moveDistanceError}</span>}
             </form>
           )}
           {faceAlignment && mode === "align-model-faces" && (
@@ -2276,7 +2295,7 @@ export default function App() {
             <Keyboard size={14} />
             Atalhos
           </span>
-          <b>v2.6.0</b>
+          <b>v2.6.1</b>
         </div>
       </footer>
       {toast && (
