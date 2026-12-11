@@ -1,4 +1,4 @@
-# Fast IFC 2.5.0
+# Fast IFC 2.5.1
 
 Visualizador IFC em português com importação local, cortes orientados por faces e cotas com snap. React, Three.js, three-mesh-bvh e web-ifc (WebAssembly).
 
@@ -13,13 +13,13 @@ Porta 3000. `npm run build` gera `dist/`, que deve ser servido por HTTP junto co
 
 ## Aplicativo Windows
 
-Abra `Fast-IFC-2.5.0-Windows-x64.exe` no Windows 10/11 de 64 bits. O executável é portátil e inclui o visualizador e o leitor IFC. Usa o Microsoft Edge WebView2 Runtime em uma janela própria e funciona offline com o runtime instalado. Se precisar instalar o runtime, use o [instalador oficial da Microsoft](https://aka.ms/webview2). O executável não tem assinatura Authenticode.
+Abra `Fast-IFC-2.5.1-Windows-x64.exe` no Windows 10/11 de 64 bits. O executável é portátil e inclui o visualizador e o leitor IFC. Usa o Microsoft Edge WebView2 Runtime em uma janela própria e funciona offline com o runtime instalado. Se precisar instalar o runtime, use o [instalador oficial da Microsoft](https://aka.ms/webview2). O executável não tem assinatura Authenticode.
 
-Para compilar, instale Node.js 22.12+ e Go 1.25+, depois execute `npm ci` e `npm run package:windows`. O pacote é gerado em `delivery/Fast-IFC-2.5.0-Windows-x64.exe`. O comando aceita compilação cruzada no Linux. O visualizador embutido é servido em `127.0.0.1:32150` somente enquanto a janela está aberta, para o worker IFC e o WebAssembly compartilharem a origem. O perfil do WebView2 fica na pasta local de cache do usuário.
+Para compilar, instale Node.js 22.12+ e Go 1.25+, depois execute `npm ci` e `npm run package:windows`. O pacote é gerado em `delivery/Fast-IFC-2.5.1-Windows-x64.exe`. O comando aceita compilação cruzada no Linux. O visualizador embutido é servido em `127.0.0.1:32150` somente enquanto a janela está aberta, para o worker IFC e o WebAssembly compartilharem a origem. O perfil do WebView2 fica na pasta local de cache do usuário.
 
 ## Versão local
 
-`npm run package:local` prepara `delivery/Fast-IFC-Local-v2.5.0/`. Requer Node.js 22+ no computador do usuário, mas não requer instalar dependências, internet nem login. Extraia para uma pasta nova, feche o terminal da versão anterior e execute `Iniciar-Windows.bat`. No macOS/Linux, execute `node iniciar.mjs` na pasta extraída.
+`npm run package:local` prepara `delivery/Fast-IFC-Local-v2.5.1/`. Requer Node.js 22+ no computador do usuário, mas não requer instalar dependências, internet nem login. Extraia para uma pasta nova, feche o terminal da versão anterior e execute `Iniciar-Windows.bat`. No macOS/Linux, execute `node iniciar.mjs` na pasta extraída.
 
 O servidor usa somente módulos internos do Node.js e escuta em `127.0.0.1`. Abre o navegador automaticamente na porta 3210, ou numa porta livre até 3220. Mantenha o terminal aberto durante o uso; feche-o para encerrar. O pacote remove fontes externas e inclui as licenças das bibliotecas.
 
@@ -27,7 +27,7 @@ O servidor usa somente módulos internos do Node.js e escuta em `127.0.0.1`. Abr
 
 O aplicativo inicia com a cena vazia. **Importar IFCs** aceita vários arquivos e acrescenta modelos à cena. Em **Opções de importação**, mantenha coordenadas relativas para modelos da mesma base ou sobreponha as origens locais.
 
-**Alinhar pelo norte do IFC** prioriza TrueNorth e considera a orientação do sistema de coordenadas do contexto. Se necessário, usa o norte de grade de MapConversion quando ambos os IFCs declaram o mesmo EPSG. A janela **Revisar nortes** mostra a referência, a origem de cada direção, os ajustes aplicados e os IFCs que precisam de conferência. Também permite escolher a referência e alinhar os IFCs já abertos. O visualizador ajusta a orientação e preserva a posição das âncoras. Para metadados ausentes ou incorretos, use **Indicar norte** na aba Modelos e clique em dois pontos na direção desejada. Esse ajuste fica no trabalho salvo.
+**Alinhar pelo norte do IFC** prioriza TrueNorth e considera a orientação do sistema de coordenadas do contexto. Se necessário, usa o norte de grade de MapConversion quando ambos os IFCs declaram o mesmo EPSG. A janela **Revisar nortes** mostra a referência, a origem de cada direção, os ajustes aplicados e os IFCs que precisam de conferência. Também permite escolher a referência e alinhar os IFCs já abertos. O visualizador ajusta a orientação e preserva a posição das âncoras. Para ajustar os modelos visualmente, use **Alinhar por faces** na aba Modelos. A indicação manual de norte permanece em **Ajuste manual do norte**, como opção avançada.
 
 Quando faltar uma referência compatível, **Alinhar por pontos correspondentes** fica disponível na revisão. Escolha um IFC de referência, clique em A e B no IFC a mover e depois nos mesmos pontos A e B no IFC de referência. O ajuste gira no plano horizontal e leva A até A, inclusive na altura. O modelo mantém sua escala. O aviso final informa a diferença entre os comprimentos horizontais escolhidos. A pose resultante é armazenada no trabalho salvo.
 
@@ -42,6 +42,14 @@ Trabalhos antigos com extensão `.ifcflow` continuam podendo ser abertos; novos 
 O arquivo `.fastifc` inclui os IFCs originais, posições, rotações, âncoras, visibilidade, cores de destaque por modelo, câmera, cortes, cotas e preferências. **Salvar trabalho** abre a janela nativa **Salvar como** no Windows para escolher pasta e nome, com confirmação em caso de substituição. No navegador, usa o seletor de arquivos quando disponível. Nos demais navegadores, o aplicativo pede o nome e a pasta segue as preferências do navegador. Ao fechar a janela Windows com alterações pendentes, escolha **Salvar e sair**, **Sair sem salvar** ou **Cancelar**. Cancelar o seletor de arquivos mantém a janela aberta.
 
 As cotas livres com pontos sobre elementos acompanham esses pontos ao mover o IFC. Cotas projetadas e pontos de corte permanecem no referencial da cena. Arraste a barra pela alça lateral ou use as setas com a alça em foco. Um duplo clique na alça repõe a posição inicial.
+
+## Alinhar modelos por faces
+
+Na aba **Modelos**, selecione o IFC a mover, escolha o **IFC de referência** e clique em **Alinhar por faces**. Clique em uma face lateral da parede no modelo a mover e, depois, na face correspondente no modelo de referência. A vista enquadra cada IFC automaticamente e a instrução informa o arquivo esperado em cada etapa. A seleção usa o mesmo raycast de faces dos cortes e ignora os outros IFCs durante cada etapa.
+
+O programa calcula a rotação em planta pelas normais das faces e move o IFC nos três eixos para coincidir seus centros. O centro é calculado pela área da superfície plana conectada do elemento, mesmo que ela contenha vários triângulos; clicar em posições diferentes da mesma face dá o mesmo resultado. Escolha a mesma face física, do mesmo lado da parede e com a mesma extensão nos dois modelos. Os modelos permanecem em pé, sem escala nem inclinação. Faces horizontais não definem a orientação em planta e são recusadas; faces com inclinações incompatíveis também são recusadas.
+
+O IFC de referência permanece fixo. **Desfazer alinhamento** restaura a posição e a rotação anteriores do IFC movido. **Esc** ou o botão de cancelamento interrompem a seleção sem mover o modelo. As novas posições e rotações são preservadas em **Salvar trabalho**; o alinhamento não altera os dados de norte do IFC.
 
 ## Navegação e precisão
 

@@ -10,6 +10,7 @@ export function NorthReport({
   onAlign,
   onClose,
   onPoints,
+  onFaces,
 }: {
   models: SceneModel[];
   reference?: SceneModel;
@@ -17,6 +18,7 @@ export function NorthReport({
   onReference: (id: string) => void;
   onAlign: () => void;
   onClose: () => void;
+  onFaces: (sourceId: string, referenceId: string) => void;
   onPoints: (sourceId: string, referenceId: string) => void;
 }) {
   const canAlign =
@@ -97,10 +99,13 @@ export function NorthReport({
                   <button
                     className="button light"
                     disabled={!model.pose.visible || !reference.pose.visible}
-                    onClick={() => onPoints(model.id, reference.id)}
+                    onClick={() => onFaces(model.id, reference.id)}
                   >
-                    Alinhar por pontos correspondentes
+                    Alinhar por faces correspondentes
                   </button>
+                )}
+                {model.id !== reference?.id && reference && (
+                  <details><summary>Outras opções</summary><button className="button light" disabled={!model.pose.visible || !reference.pose.visible} onClick={() => onPoints(model.id, reference.id)}>Alinhar por pontos correspondentes</button></details>
                 )}
                 {model.id in applied && (
                   <b>Rotação aplicada de {degrees(applied[model.id])}</b>
@@ -110,9 +115,8 @@ export function NorthReport({
           })}
         </ul>
         <p>
-          Se os dados do IFC estiverem ausentes ou incorretos, use{" "}
-          <strong>Indicar norte</strong> na aba Modelos e clique em dois pontos
-          que definam a direção.
+          Para ajustar posição e rotação sem depender do norte, use
+          <strong> Alinhar por faces</strong>: selecione a mesma face de parede nos dois IFCs.
         </p>
         {!canAlign && (
           <p role="status">
@@ -122,7 +126,7 @@ export function NorthReport({
                 model.id !== reference.id &&
                 !compareNorth(reference, model),
             )
-              ? "O alinhamento por norte está indisponível para os IFCs sem metadados compatíveis. Use pontos correspondentes para ajustar posição e rotação."
+              ? "O alinhamento por norte está indisponível para os IFCs sem metadados compatíveis. Use faces correspondentes para ajustar posição e rotação."
               : "Os modelos com norte compatível já estão alinhados."}
           </p>
         )}

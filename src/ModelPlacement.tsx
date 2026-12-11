@@ -5,6 +5,9 @@ import type { ModelPose, SceneModel, Vec3 } from "./model-data";
 
 export function ModelPlacement({
   model,
+  alignmentModels,
+  onAlignFaces,
+  onUndoAlignment,
   onChange,
   onColor,
   onAnchor,
@@ -16,6 +19,9 @@ export function ModelPlacement({
   picking,
 }: {
   model: SceneModel;
+  alignmentModels: SceneModel[];
+  onAlignFaces: (id: string) => void;
+  onUndoAlignment?: () => void;
   onChange: (pose: ModelPose) => void;
   onColor: (color?: string) => void;
   onAnchor: () => void;
@@ -27,6 +33,8 @@ export function ModelPlacement({
   picking: string | null;
 }) {
   const { pose } = model;
+  const [reference, setReference] = useState("");
+  const target = alignmentModels.find((m) => m.id === reference)?.id ?? alignmentModels[0]?.id ?? "";
   const [draft, setDraft] = useState<Record<string, string>>({});
   const fields = [
     { name: "X", value: pose.position[0], axis: 0 },
@@ -52,6 +60,20 @@ export function ModelPlacement({
           <button className="button light" disabled={!model.color} onClick={() => onColor(undefined)}>Restaurar cores IFC</button>
         </div>
       </fieldset>
+      <fieldset className="model-highlight face-alignment-controls">
+        <legend>Alinhar modelos por faces</legend>
+        <p>Selecione uma face lateral neste IFC e a mesma face no IFC de referência. O modelo será rotacionado em planta e movido para coincidir os centros das faces.</p>
+        <label>IFC de referência
+          <select aria-label="IFC de referência para faces" value={target} onChange={(e) => setReference(e.target.value)} disabled={!alignmentModels.length}>
+            {!alignmentModels.length && <option value="">Importe outro IFC visível</option>}
+            {alignmentModels.map((m) => <option key={m.id} value={m.id}>{m.file.name}</option>)}
+          </select>
+        </label>
+        <button className="button primary full" disabled={!target || !pose.visible} onClick={() => onAlignFaces(target)}>Alinhar por faces</button>
+        {onUndoAlignment && <button className="button light full" onClick={onUndoAlignment}>Desfazer alinhamento</button>}
+      </fieldset>
+      <details>
+        <summary>Ajuste manual do norte</summary>
       <div className="placement-actions">
         <button
           className="button light"
@@ -66,6 +88,7 @@ export function ModelPlacement({
           </button>
         )}
       </div>
+      </details>
       <form
         onSubmit={(e) => {
           e.preventDefault();

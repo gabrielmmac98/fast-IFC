@@ -1,3 +1,4 @@
+import { alignmentFace, type AlignmentFace } from "./face-alignment";
 import { renderProfiles, type RenderProfile, type Theme } from "./preferences";
 import { buildSection, type Section } from "./section";
 import * as T from "three";
@@ -85,6 +86,7 @@ export class Viewer {
   onView: (view: string) => void = () => {};
   activeModelId: string | null = null;
   anchorModelId: string | null = null;
+  onAlignmentFace: (face: AlignmentFace) => void = () => {};
   onAnchorPick: (id: string | undefined, point: Vec3) => void = () => {};
   modelPoses = new Map<string, ModelPose>();
   nextIdOffset = 0;
@@ -234,6 +236,15 @@ export class Viewer {
   set mode(value: string) {
     if (this.modeValue !== value) {
       this.cancelMeasure();
+      if (this.modeValue === "align-model-faces") {
+        for (const child of [...this.selection.children]) {
+          if (child.userData.alignmentFace) {
+            const group = new T.Group();
+            group.add(child);
+            this.disposeGroup(group);
+          }
+        }
+      }
       this.modeValue = value;
     }
     this.controls.mouseButtons.LEFT =
@@ -454,6 +465,16 @@ export class Viewer {
       const box = this.modelBox(id);
       if (!box.isEmpty()) this.selection.add(new T.Box3Helper(box, 0x38b38d));
     }
+    this.render();
+  }
+
+  showAlignmentFace(face: AlignmentFace) {
+    this.select(null);
+    const geometry = new T.BufferGeometry().setAttribute("position", new T.Float32BufferAttribute(face.positions, 3));
+    const material = new T.MeshBasicMaterial({ color: 0x20ad92, side: T.DoubleSide, transparent: true, opacity: 0.45, depthTest: false, depthWrite: false });
+    const mesh = new T.Mesh(geometry, material);
+    mesh.userData.alignmentFace = true;
+    this.selection.add(mesh);
     this.render();
   }
 
@@ -797,7 +818,7 @@ export class Viewer {
     const visible = this.model.children.filter(
       (o) =>
         o.visible &&
-        (this.mode !== "anchor" ||
+        (!["anchor", "align-model-faces"].includes(this.mode) ||
           !this.anchorModelId ||
           o.userData.modelId === this.anchorModelId),
     );
@@ -1014,6 +1035,14 @@ export class Viewer {
     }
     const hit = this.pick(e);
     if (!hit) return;
+    if (this.mode === "align-model-faces") {
+      try {
+        this.onAlignmentFace(alignmentFace(hit, this.model.children));
+      } catch (error) {
+        this.onInfo(error instanceof Error ? error.message : "Não foi possível selecionar a face.");
+      }
+      return;
+    }
     if (this.mode === "align") {
       const normal = hit
         .face!.normal.clone()

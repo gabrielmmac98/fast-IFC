@@ -1,3 +1,4 @@
+import { alignCorrespondingFaces, type AlignmentFace } from "./face-alignment";
 import { alignCorrespondingPoints } from "./point-alignment";
 import { downloadWork, projectName, saveWorkAs } from "./save-work";
 import { NorthReport } from "./NorthReport";
@@ -139,6 +140,8 @@ export default function App() {
     referenceId: string;
     points: Vec3[];
   } | null>(null);
+  const [faceAlignment, setFaceAlignment] = useState<{ sourceId: string; referenceId: string; source?: AlignmentFace } | null>(null);
+  const [undoAlignment, setUndoAlignment] = useState<{ id: string; pose: ModelPose } | null>(null);
   const [northReport, setNorthReport] = useState(false);
   const [saving, setSaving] = useState(false);
   const [pendingAction, setPendingAction] = useState<WorkAction | null>(null);
@@ -206,6 +209,7 @@ export default function App() {
     }
   }, [toast]);
   useEffect(() => {
+    if (mode !== "align-model-faces") setFaceAlignment(null);
     if (viewer.current) {
       viewer.current.mode = mode;
       viewer.current.controls.mouseButtons.LEFT =
@@ -222,6 +226,7 @@ export default function App() {
         setMode("select");
         setPicking(null);
         setPointAlignment(null);
+        setFaceAlignment(null);
         viewer.current?.cancelMeasure();
         setHelp(false);
         setNorthReport(false);
@@ -253,6 +258,7 @@ export default function App() {
   }, [alignNorth]);
   const chooseModel = (id: string) => {
     setPointAlignment(null);
+    setFaceAlignment(null);
     setActiveId(id);
     setTab("models");
     setMode("select");
@@ -272,11 +278,38 @@ export default function App() {
     const v = viewer.current;
     if (!v) return;
     v.activeModelId = activeId;
-    v.anchorModelId = pointAlignment
+    v.anchorModelId = faceAlignment
+      ? faceAlignment.source ? faceAlignment.referenceId : faceAlignment.sourceId
+      : pointAlignment
       ? pointAlignment.points.length < 2
         ? pointAlignment.sourceId
         : pointAlignment.referenceId
       : null;
+    v.onAlignmentFace = (face) => {
+      if (!faceAlignment || mode !== "align-model-faces") return;
+      const expected = faceAlignment.source ? faceAlignment.referenceId : faceAlignment.sourceId;
+      if (face.modelId !== expected) return;
+      if (!faceAlignment.source) {
+        v.showAlignmentFace(face);
+        setFaceAlignment({ ...faceAlignment, source: face });
+        v.focusModel(faceAlignment.referenceId);
+        return;
+      }
+      const source = models.find((model) => model.id === faceAlignment.sourceId);
+      if (!source) return;
+      try {
+        const result = alignCorrespondingFaces(source.pose, faceAlignment.source, face);
+        setUndoAlignment({ id: source.id, pose: source.pose });
+        applyPose(source.id, result.pose);
+        setActiveId(source.id);
+        setFaceAlignment(null);
+        setMode("select");
+        v.fit();
+        setToast(`Alinhamento por faces aplicado: rotação de ${result.correction.toFixed(2)}° e centros das faces coincidentes.`);
+      } catch (error) {
+        setToast(error instanceof Error ? error.message : "Não foi possível alinhar as faces.");
+      }
+    };
     v.onAnchorPick = (id, point) => {
       if (pointAlignment) {
         const step = pointAlignment.points.length;
@@ -315,6 +348,7 @@ export default function App() {
         setActiveId(source.id);
         setPicking(null);
         setPointAlignment(null);
+        setFaceAlignment(null);
         setMode("select");
         v.fit();
         setToast(
@@ -367,6 +401,20 @@ export default function App() {
       setMode("select");
     };
   });
+
+  function startFaceAlignment(sourceId: string, referenceId: string) {
+    const v = viewer.current;
+    if (!v || sourceId === referenceId) return;
+    setPointAlignment(null);
+    setPicking(null);
+    setNorthReport(false);
+    setActiveId(sourceId);
+    setTab("models");
+    setFaceAlignment({ sourceId, referenceId });
+    setMode("align-model-faces");
+    v.highlightModel(null);
+    v.focusModel(sourceId);
+  }
 
   function alignLoaded() {
     const v = viewer.current;
@@ -596,6 +644,7 @@ export default function App() {
         captureRestoredBaseline.current = true;
       }
       setModels(next);
+      if (reset) setUndoAlignment(null);
       setItems([...v.items]);
       describe(next);
       const savedId = project?.settings.activeModel;
@@ -605,6 +654,7 @@ export default function App() {
       );
       setPicking(null);
       setPointAlignment(null);
+      setFaceAlignment(null);
       const macro = project?.settings.tab === "models";
       if (macro && savedId && next.some((model) => model.id === savedId))
         v.highlightModel(savedId);
@@ -719,6 +769,7 @@ export default function App() {
     captureRestoredBaseline.current = false;
     northStart.current = null;
     setModels([]);
+    setUndoAlignment(null);
     setItems([]);
     setActiveId(null);
     setReferenceId(null);
@@ -726,8 +777,8 @@ export default function App() {
     setNorthReport(false);
     setPendingAction(null);
     setPointAlignment(null);
+    setFaceAlignment(null);
     setPicking(null);
-    setPointAlignment(null);
     setMode("select");
     setTab("properties");
     setView("iso");
@@ -813,6 +864,7 @@ export default function App() {
   }, [groups, search]);
   const chooseMode = (m: string) => {
     setPointAlignment(null);
+    setFaceAlignment(null);
     setMode(m);
     setPicking(null);
     if (m === "select") {
@@ -948,7 +1000,6 @@ export default function App() {
           >
             <HelpCircle size={19} />
           </button>
-          <div className="avatar">AR</div>
         </div>
       </header>
       <section className="projectbar">
@@ -1565,6 +1616,16 @@ export default function App() {
             <i />
             Roda para zoom
           </div>
+          {faceAlignment && mode === "align-model-faces" && (
+            <div className="mode-hint alignment-hint" role="status">
+              {faceAlignment.source
+                ? `2/2 · ${models.find((m) => m.id === faceAlignment.referenceId)?.file.name}: selecione a face correspondente, do mesmo lado da parede.`
+                : `1/2 · ${models.find((m) => m.id === faceAlignment.sourceId)?.file.name}: selecione a face da parede a alinhar.`}
+              <button aria-label="Cancelar alinhamento por faces" onClick={() => {
+                setFaceAlignment(null); setMode("select"); viewer.current?.highlightModel(null);
+              }}><X size={14} /></button>
+            </div>
+          )}
           {pointAlignment && (
             <div className="mode-hint alignment-hint">
               {pointAlignment.points.length < 2
@@ -1574,6 +1635,7 @@ export default function App() {
                 aria-label="Cancelar alinhamento por pontos"
                 onClick={() => {
                   setPointAlignment(null);
+                  setFaceAlignment(null);
                   setMode("select");
                 }}
               >
@@ -1652,6 +1714,13 @@ export default function App() {
                     setMode("anchor");
                   }}
                   onFocus={() => viewer.current?.focusModel(activeModel.id)}
+                  alignmentModels={models.filter((m) => m.id !== activeModel.id && m.pose.visible)}
+                  onAlignFaces={(referenceId) => startFaceAlignment(activeModel.id, referenceId)}
+                  onUndoAlignment={undoAlignment?.id === activeModel.id ? () => {
+                    applyPose(undoAlignment.id, undoAlignment.pose);
+                    setUndoAlignment(null);
+                    viewer.current?.fit();
+                  } : undefined}
                   onNorth={() => {
                     northStart.current = null;
                     setPicking("north-start");
@@ -2085,7 +2154,7 @@ export default function App() {
             <Keyboard size={14} />
             Atalhos
           </span>
-          <b>v2.5.0</b>
+          <b>v2.5.1</b>
         </div>
       </footer>
       {toast && (
@@ -2209,6 +2278,7 @@ export default function App() {
             setNorthApplied({});
           }}
           onAlign={alignLoaded}
+          onFaces={startFaceAlignment}
           onPoints={(sourceId, referenceId) => {
             setNorthReport(false);
             setPicking(null);

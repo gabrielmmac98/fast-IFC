@@ -88,6 +88,7 @@ test("o relatório permite alinhar por pontos quando os dois IFCs não têm nort
   await expect(
     report.getByRole("button", { name: "Alinhar agora", exact: true }),
   ).toBeDisabled();
+  await report.getByText("Outras opções", { exact: true }).click();
   await report
     .getByRole("button", { name: "Alinhar por pontos correspondentes" })
     .click();
