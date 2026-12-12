@@ -2,6 +2,12 @@
 
 Visualizador de modelos IFC para navegação, medição e conferência entre disciplinas. O processamento dos arquivos acontece localmente no computador.
 
+## Download
+
+[Baixar Fast IFC 2.7.0 — executável de 64 bits](https://github.com/gabrielmmac98/fast-IFC/releases/download/v2.7.0/Fast-IFC-2.7.0-Windows-x64.exe)
+
+[Ver a versão e os arquivos da distribuição](https://github.com/gabrielmmac98/fast-IFC/releases/tag/v2.7.0). O uso está sujeito à [licença](LICENSE).
+
 ## Funcionalidades
 
 - **Múltiplos modelos:** importe arquivos IFC 2x3 e IFC 4 na mesma cena, selecione elementos e controle a visibilidade por modelo ou pavimento.
