@@ -41,7 +41,7 @@ Visualizador de modelos IFC para navegação, medição e conferência entre dis
 
 ## Licença
 
-Copyright © 2026 Gabriel Machado. Todos os direitos não concedidos expressamente são reservados.
+Copyright © 2026 Gabriel Martinez Machado. Todos os direitos não concedidos expressamente são reservados.
 
 O uso não comercial é permitido nas condições da [licença](LICENSE). **Uso comercial, profissional ou interno em empresas exige autorização prévia, expressa e por escrito do titular**, inclusive quando o programa não é vendido diretamente.
 
