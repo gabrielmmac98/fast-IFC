@@ -1,3 +1,4 @@
+import { ifcDisplayColor } from "./color-settings";
 import { readIfcNorth } from "./ifc-north";
 import {
   IfcAPI,
@@ -187,6 +188,7 @@ self.onmessage = async (e: MessageEvent<ArrayBuffer>) => {
           p = new T.Vector3(),
           n = new T.Vector3(),
           box = elements.get(part.id)!.bounds;
+        const displayColor = ifcDisplayColor(part.color.x, part.color.y, part.color.z);
         for (let j = 0; j < part.source.vertices.length; j += 6) {
           p.fromArray(part.source.vertices, j).applyMatrix4(matrix).sub(origin);
           n.fromArray(part.source.vertices, j + 3)
@@ -202,14 +204,7 @@ self.onmessage = async (e: MessageEvent<ArrayBuffer>) => {
             ],
             at,
           );
-          colors.set(
-            [
-              Math.round(part.color.x * 255),
-              Math.round(part.color.y * 255),
-              Math.round(part.color.z * 255),
-            ],
-            at,
-          );
+          colors.set(displayColor, at);
           box[0] = Math.min(box[0], p.x);
           box[1] = Math.min(box[1], p.y);
           box[2] = Math.min(box[2], p.z);

@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,7 +14,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const address = "127.0.0.1:32150"
+const preferredAddress = "127.0.0.1:32150"
 
 func main() {
 	runtime.LockOSThread()
@@ -38,9 +37,24 @@ func run() error {
 	if err != nil {
 		return errors.New("Não foi possível acessar a pasta de dados do Fast IFC.")
 	}
-	listener, err := net.Listen("tcp4", address)
+	listener, err := listenLocal(preferredAddress)
 	if err != nil {
-		return errors.New("O Fast IFC não conseguiu reservar a porta local 32150. Feche outra instância do aplicativo, se houver, e tente novamente.")
+		return errors.New("Não foi possível iniciar o servidor local do Fast IFC.")
+	}
+	defer listener.Close()
+	address := listener.Addr().String()
+	profile := filepath.Join(cache, "Fast IFC", "WebView2")
+	if address != preferredAddress {
+		// Separate WebView2 data avoids profile locks between application processes.
+		root := filepath.Join(cache, "Fast IFC", "Instances")
+		if err := os.MkdirAll(root, 0700); err != nil {
+			return err
+		}
+		profile, err = os.MkdirTemp(root, "session-*")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(profile)
 	}
 	saver := &projectSaver{host: address}
 	mux := http.NewServeMux()
@@ -54,7 +68,7 @@ func run() error {
 	go server.Serve(listener)
 
 	window := webview.NewWithOptions(webview.WebViewOptions{
-		DataPath:  filepath.Join(cache, "Fast IFC", "WebView2"),
+		DataPath:  profile,
 		AutoFocus: true,
 		WindowOptions: webview.WindowOptions{
 			Title: "Fast IFC", Width: 1200, Height: 780, IconId: 2,

@@ -1,0 +1,85 @@
+import {expect,test} from "@playwright/test";
+
+test("logo não navega, ações são agrupadas e rolagem permanece nos painéis",async({page})=>{
+  await page.goto("http://localhost:3000");
+  await page.locator('input[accept=".ifc"]').setInputFiles("tests/cube.ifc");
+  await page.getByRole("button",{name:"Selecionar modelo cube.ifc",exact:true}).click();
+  const logo=page.getByRole("img",{name:"Fast IFC",exact:true});
+  await expect(logo).not.toHaveAttribute("href",/./);
+  expect(await logo.evaluate((el)=>el.closest("a,button")===null)).toBe(true);
+  await logo.click();
+  await expect(page.locator(".model-list button")).toHaveCount(1);
+  await expect(page.locator("h1")).toHaveText("cube");
+  await expect(page.locator(".placement-group").filter({hasText:"Movimento"}).first()).toContainText("Restaurar posição");
+  await expect(page.locator(".anchor-group")).toContainText("Levar âncora ao ponto");
+  expect(await page.locator(".placement-panel button").evaluateAll((buttons)=>buttons.every((button)=>!!button.querySelector("svg")))).toBe(true);
+  const headerY=(await page.locator(".header").boundingBox())!.y;
+  await page.mouse.move(250,35);await page.mouse.wheel(300,1300);
+  await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBe(0);
+  expect((await page.locator(".header").boundingBox())!.y).toBe(headerY);
+  const tabsY=(await page.locator(".right-tabs").boundingBox())!.y;
+  const panel=(await page.locator(".right-panel").boundingBox())!;
+  await page.mouse.move(panel.x+panel.width/2,panel.y+panel.height/2);await page.mouse.wheel(0,1800);
+  await expect.poll(()=>page.locator(".right-panel").evaluate((el)=>el.scrollTop)).toBeGreaterThan(0);
+  expect((await page.locator(".right-tabs").boundingBox())!.y).toBeCloseTo(tabsY,0);
+  await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBe(0);
+  await page.locator(".right-panel").evaluate((el)=>el.scrollTop=0);
+  await page.screenshot({path:"screenshot-interface-review.png"});
+  await page.setViewportSize({width:820,height:620});
+  await page.mouse.move(250,35);await page.mouse.wheel(250,-1800);
+  const dimensions=await page.evaluate(()=>({height:document.documentElement.scrollHeight,client:document.documentElement.clientHeight,width:document.documentElement.scrollWidth,clientWidth:document.documentElement.clientWidth,y:window.scrollY}));
+  expect(dimensions.height).toBeLessThanOrEqual(dimensions.client);
+  expect(dimensions.width).toBeLessThanOrEqual(dimensions.clientWidth);
+  expect(dimensions.y).toBe(0);
+  await expect(page.getByRole("button",{name:"Tutorial",exact:true})).toBeInViewport();
+});
+
+test("tutorial percorre as oito etapas sem alterar o trabalho e mantém foco no modal",async({page})=>{
+  test.setTimeout(60_000);
+  await page.goto("http://localhost:3000");
+  await page.locator('input[accept=".ifc"]').setInputFiles("tests/cube.ifc");
+  await page.getByRole("button",{name:"Selecionar modelo cube.ifc",exact:true}).click();
+  const trigger=page.getByRole("button",{name:"Tutorial",exact:true});
+  await trigger.click();
+  const modal=page.getByRole("dialog",{name:"Conheça o Fast IFC"});
+  await expect(modal).toBeVisible();
+  await expect(modal.getByRole("heading",{name:"Abra seus modelos"})).toBeVisible();
+  await page.keyboard.press("m");
+  await page.keyboard.press("Tab");
+  expect(await modal.evaluate((el)=>el.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press("Shift+Tab");
+  expect(await modal.evaluate((el)=>el.contains(document.activeElement))).toBe(true);
+  for(let step=1;step<8;step++)await modal.getByRole("button",{name:"Próximo",exact:true}).click();
+  await expect(modal.getByRole("heading",{name:"Salve e atualize seu trabalho"})).toBeVisible();
+  await modal.getByRole("button",{name:"Anterior",exact:true}).click();
+  await expect(modal.getByRole("heading",{name:"Confira o projeto por cortes"})).toBeVisible();
+  await modal.getByRole("navigation",{name:"Etapas do tutorial"}).getByRole("button",{name:/Mova sem redefinir/}).click();
+  await page.screenshot({path:"screenshot-tutorial.png"});
+  await page.keyboard.press("Escape");
+  await expect(modal).toHaveCount(0);await expect(trigger).toBeFocused();
+  await expect(page.locator(".model-list button")).toHaveCount(1);
+  await expect(page.locator(".viewport")).not.toHaveClass(/measure/);
+  await trigger.click();
+  await modal.getByRole("navigation").getByRole("button",{name:/Salve e atualize/}).click();
+  await modal.getByRole("button",{name:"Concluir",exact:true}).click();
+  await expect(modal).toHaveCount(0);
+  await page.setViewportSize({width:430,height:720});
+  await trigger.click();await expect(modal).toBeInViewport();
+  const mobileBox=(await modal.boundingBox())!;
+  expect(mobileBox.x+mobileBox.width).toBeLessThanOrEqual(430);
+  await page.screenshot({path:"screenshot-tutorial-mobile.png"});
+  await page.getByRole("button",{name:"Fechar tutorial",exact:true}).click();
+});
+
+test("saturação é discreta e o preset anterior reproduz os canais RGB originais",async({page})=>{
+  await page.goto("http://localhost:3000");
+  const result=await page.evaluate(async()=>{
+    const {ifcDisplayColor,IFC_SATURATION,ORIGINAL_IFC_SATURATION}=await import("/src/color-settings.ts");
+    return {amount:IFC_SATURATION,old:ifcDisplayColor(.8,.5,.3,ORIGINAL_IFC_SATURATION),fresh:ifcDisplayColor(.8,.5,.3),gray:ifcDisplayColor(.5,.5,.5),black:ifcDisplayColor(0,0,0),white:ifcDisplayColor(1,1,1)};
+  });
+  expect(result.amount).toBe(1.08);
+  expect(result.old).toEqual([204,128,77]);
+  expect(result.fresh[0]).toBeGreaterThan(result.old[0]);expect(result.fresh[2]).toBeLessThan(result.old[2]);
+  expect(result.fresh[0]-result.old[0]).toBeLessThan(10);
+  expect(result.gray).toEqual([128,128,128]);expect(result.black).toEqual([0,0,0]);expect(result.white).toEqual([255,255,255]);
+});

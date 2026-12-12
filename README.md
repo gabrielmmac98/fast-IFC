@@ -1,4 +1,4 @@
-# Fast IFC 2.6.1
+# Fast IFC 2.7.0
 
 Visualizador IFC em português com importação local, cortes orientados por faces e cotas com snap. React, Three.js, three-mesh-bvh e web-ifc (WebAssembly).
 
@@ -13,13 +13,13 @@ Porta 3000. `npm run build` gera `dist/`, que deve ser servido por HTTP junto co
 
 ## Aplicativo Windows
 
-Abra `Fast-IFC-2.6.1-Windows-x64.exe` no Windows 10/11 de 64 bits. O executável é portátil e inclui o visualizador e o leitor IFC. Usa o Microsoft Edge WebView2 Runtime em uma janela própria e funciona offline com o runtime instalado. Se precisar instalar o runtime, use o [instalador oficial da Microsoft](https://aka.ms/webview2). O executável não tem assinatura Authenticode.
+Abra `Fast-IFC-2.7.0-Windows-x64.exe` no Windows 10/11 de 64 bits. O executável é portátil e inclui o visualizador e o leitor IFC. Usa o Microsoft Edge WebView2 Runtime em uma janela própria e funciona offline com o runtime instalado. Se precisar instalar o runtime, use o [instalador oficial da Microsoft](https://aka.ms/webview2). O executável não tem assinatura Authenticode.
 
-Para compilar, instale Node.js 22.12+ e Go 1.25+, depois execute `npm ci` e `npm run package:windows`. O pacote é gerado em `delivery/Fast-IFC-2.6.1-Windows-x64.exe`. O comando aceita compilação cruzada no Linux. O visualizador embutido é servido em `127.0.0.1:32150` somente enquanto a janela está aberta, para o worker IFC e o WebAssembly compartilharem a origem. O perfil do WebView2 fica na pasta local de cache do usuário.
+Para compilar, instale Node.js 22.12+ e Go 1.25+, depois execute `npm ci` e `npm run package:windows`. O pacote é gerado em `delivery/Fast-IFC-2.7.0-Windows-x64.exe`. O comando aceita compilação cruzada no Linux. O visualizador embutido é servido somente em loopback enquanto a janela está aberta, para o worker IFC e o WebAssembly compartilharem a origem. A porta preferida é `127.0.0.1:32150`; se estiver ocupada, o sistema reserva outra automaticamente, permitindo abrir várias instâncias. O perfil principal do WebView2 fica na pasta local de cache do usuário; instâncias adicionais usam pastas temporárias separadas para evitar bloqueio de perfil.
 
 ## Versão local
 
-`npm run package:local` prepara `delivery/Fast-IFC-Local-v2.6.1/`. Requer Node.js 22+ no computador do usuário, mas não requer instalar dependências, internet nem login. Extraia para uma pasta nova, feche o terminal da versão anterior e execute `Iniciar-Windows.bat`. No macOS/Linux, execute `node iniciar.mjs` na pasta extraída.
+`npm run package:local` prepara `delivery/Fast-IFC-Local-v2.7.0/`. Requer Node.js 22+ no computador do usuário, mas não requer instalar dependências, internet nem login. Extraia para uma pasta nova, feche o terminal da versão anterior e execute `Iniciar-Windows.bat`. No macOS/Linux, execute `node iniciar.mjs` na pasta extraída.
 
 O servidor usa somente módulos internos do Node.js e escuta em `127.0.0.1`. Abre o navegador automaticamente na porta 3210, ou numa porta livre até 3220. Mantenha o terminal aberto durante o uso; feche-o para encerrar. O pacote remove fontes externas e inclui as licenças das bibliotecas.
 
@@ -33,7 +33,7 @@ Quando faltar uma referência compatível, **Alinhar por pontos correspondentes*
 
 O relatório apresenta a direção TrueNorth em relação ao +Y do IFC, a rotação atual do modelo na cena e a correção de alinhamento separadamente. Sem metadados compatíveis, o botão de alinhamento por norte explica a indisponibilidade. O alinhamento por pontos permanece disponível.
 
-A árvore à esquerda ativa a edificação inteira. Na vista 3D, o clique seleciona um elemento visível do IFC ativo. Troque de IFC na árvore. Cotas e cortes continuam operando sobre a cena. Na aba **Modelos**, ajuste a posição da âncora e a rotação em torno do eixo vertical. **Definir âncora** escolhe um ponto sem deslocar o modelo e **Mover até ponto** desloca a âncora até outro ponto. As duas ferramentas mostram uma prévia sob o cursor, com os mesmos snaps da medição: quadrado para vértice, losango para aresta e círculo para face, incluindo contornos e preenchimentos de corte. O indicador exibe o tipo de snap e as coordenadas X/Y/Z do ponto. Ao definir a âncora, somente o IFC ativo participa da seleção. Ao mover, uma linha tracejada da âncora ao destino mostra a distância antes da confirmação. O clique confirma o ponto indicado; **Esc** cancela e clicar fora da geometria não altera o modelo. Arrastar continua orbitando, sem confirmar o ponto. **Enquadrar IFC** traz o modelo ativo para a vista.
+A árvore à esquerda ativa a edificação inteira. Na vista 3D, o clique seleciona um elemento visível do IFC ativo. Troque de IFC na árvore. Cotas e cortes continuam operando sobre a cena. Na aba **Modelos**, ajuste a posição da âncora e a rotação em torno do eixo vertical. **Definir âncora** escolhe um ponto sem deslocar o modelo e **Levar âncora ao ponto** desloca a âncora até outro ponto. As duas ferramentas mostram uma prévia sob o cursor, com os mesmos snaps da medição: quadrado para vértice, losango para aresta e círculo para face, incluindo contornos e preenchimentos de corte. O indicador exibe o tipo de snap e as coordenadas X/Y/Z do ponto. Ao definir a âncora, somente o IFC ativo participa da seleção. Ao mover, uma linha tracejada da âncora ao destino mostra a distância antes da confirmação. O clique confirma o ponto indicado; **Esc** cancela e clicar fora da geometria não altera o modelo. Arrastar continua orbitando, sem confirmar o ponto. **Enquadrar IFC** traz o modelo ativo para a vista.
 
 **Novo trabalho** abre uma cena vazia. Se houver alterações pendentes, você pode salvar o trabalho atual, descartar as alterações ou cancelar.
 
@@ -106,10 +106,18 @@ O botão **Mover IFC** da barra flutuante (ou do painel Modelos) move o IFC ativ
 
 Selecione **Livre**, **Ortho**, um eixo **X/Y/Z**, plano horizontal ou plano da face. **Shift** usa ortho enquanto aponta; **X**, **Y** e **Z** travam os eixos do referencial de trabalho. A distância aparece em um campo sobre a própria cota na vista 3D. Comece a digitar para editar esse campo e confirme com **Enter** ou pelo ícone de confirmação ao lado da medida: são aceitos `0,05m`, `0.05`, `5 cm`, `50 mm` e valores negativos. O campo vazio usa a distância até o cursor. Ao começar a digitar, a direção indicada e a posição do campo ficam travadas até confirmar ou cancelar, mesmo que o cursor se mova. A janela de opções mantém apenas a escolha de direção e o cancelamento. É possível começar a digitar diretamente após escolher o ponto inicial. **Esc** ou **Cancelar movimento** removem a prévia sem alterar a posição nem criar cotas.
 
-**Restaurar posição**, no painel da âncora, devolve a âncora ao último ponto confirmado por **Definir âncora** ou **Mover até ponto**; se nenhum ponto foi definido, usa a posição anterior ao primeiro movimento livre. A rotação atual e a âncora local são mantidas. A posição de restauração também fica no trabalho salvo.
+**Restaurar posição**, no painel da âncora, devolve a âncora ao último ponto confirmado por **Definir âncora** ou **Levar âncora ao ponto**; se nenhum ponto foi definido, usa a posição anterior ao primeiro movimento livre. A rotação atual e a âncora local são mantidas. A posição de restauração também fica no trabalho salvo.
 
 ## Transparência e atualização do arquivo
 
 Em **Destacar IFC**, o controle **Transparência do IFC** ajusta cada modelo separadamente, de 0% a 100%, em todos os perfis de renderização. A cor de destaque e a transparência do preenchimento dos cortes acompanham o modelo. As abas **Modelos / Propriedades / Medições / Cortes** permanecem visíveis durante a rolagem do painel.
 
 Use **Atualizar / substituir IFC** para escolher a nova revisão do arquivo do modelo ativo. O arquivo é lido antes da substituição, e falhas ou cancelamentos mantêm o IFC anterior. A atualização mantém o identificador do modelo, rotação, posição relativa, âncora, ponto de restauração, cor e transparência. A diferença entre origens de normalização dos arquivos é compensada na âncora local, preservando o referencial configurado mesmo que a primeira peça do novo IFC seja diferente. Cotas já existentes mantêm seus pontos no referencial da cena; seus vínculos locais recebem a mesma compensação de origem. A geometria nova e as configurações passam a compor o próximo trabalho salvo.
+
+## Interface e tutorial
+
+A logo Fast IFC é apenas uma identificação visual, sem link nem ação de navegação. O painel Modelos organiza as ações em Movimento, Âncora de referência, Ajuste numérico, Aparência do IFC, Alinhamento por faces, Visualização e Arquivo do modelo. **Mover IFC** move livremente sem redefinir a âncora; **Levar âncora ao ponto** posiciona a referência escolhida no destino com snap. A rolagem fica contida nos painéis e modais; a página não rola nem encadeia o gesto do trackpad para fora da área apropriada. A roda e o trackpad sobre a vista 3D continuam controlando o zoom.
+
+O botão **Tutorial** no cabeçalho abre um guia de oito etapas sobre importação, navegação, aparência, medição, movimento, âncoras/alinhamento, cortes e salvamento. É possível avançar, voltar ou escolher uma etapa. Esc fecha o tutorial e devolve o foco ao botão sem modificar o trabalho.
+
+As cores importadas receberam um ajuste discreto de saturação de 1.00 para 1.08, sem alterar luz, exposição, cinzas ou as cores de destaque escolhidas manualmente. A memória completa da configuração anterior e as instruções de reversão estão em [docs/COLOR_BASELINE.md](docs/COLOR_BASELINE.md), com referência à versão 2.6.1.

@@ -104,7 +104,7 @@ test("fluxo real mostra prévia para definir âncora e mover, e Esc cancela sem 
   await expect(page.locator(".alignment-hint")).toHaveCount(0);
   await expect(overlay.locator(".model-anchor")).toHaveCount(1);
   const before=await page.getByRole("spinbutton",{name:"Posição X",exact:true}).inputValue();
-  await page.getByRole("button",{name:"Mover até ponto",exact:true}).click();
+  await page.getByRole("button",{name:"Levar âncora ao ponto",exact:true}).click();
   await page.mouse.move(at.x+30,at.y);
   await expect(overlay.locator(".anchor-preview")).toHaveCount(1);
   await expect(overlay.locator(".snap-marker")).toHaveCount(1);
@@ -113,7 +113,7 @@ test("fluxo real mostra prévia para definir âncora e mover, e Esc cancela sem 
   await page.keyboard.press("Escape");
   await expect(overlay.locator(".anchor-preview")).toHaveCount(0);
   await expect(page.getByRole("spinbutton",{name:"Posição X",exact:true})).toHaveValue(before);
-  await page.getByRole("button",{name:"Mover até ponto",exact:true}).click();
+  await page.getByRole("button",{name:"Levar âncora ao ponto",exact:true}).click();
   await page.mouse.move(at.x+30,at.y);
   await page.mouse.click(at.x+30,at.y);
   await expect(page.getByRole("spinbutton",{name:"Posição X",exact:true})).not.toHaveValue(before);

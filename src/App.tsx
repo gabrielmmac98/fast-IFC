@@ -1,3 +1,4 @@
+import { Tutorial } from "./Tutorial";
 import { parseMoveDistance, replacementPose } from "./model-move";
 import { alignCorrespondingFaces, type AlignmentFace } from "./face-alignment";
 import { alignCorrespondingPoints } from "./point-alignment";
@@ -72,6 +73,8 @@ import {
   Sun,
   Moon,
   Command,
+  BookOpen,
+  Compass,
 } from "lucide-react";
 import type { Constraint } from "./precision";
 type Measure = Measurement;
@@ -111,6 +114,7 @@ export default function App() {
     [theme, setTheme] = useState(initialTheme),
     [settings, setSettings] = useState(false),
     [help, setHelp] = useState(false),
+    [tutorial, setTutorial] = useState(false),
     [search, setSearch] = useState(""),
     [hidden, setHidden] = useState<string[]>([]),
     [expanded, setExpanded] = useState<string[]>([]),
@@ -1070,7 +1074,7 @@ export default function App() {
         if (file && replaceId) void replaceIFC(replaceId, file);
       }} />
       <header className="header">
-        <a className="brand" href="/" aria-label="Fast IFC início">
+        <div className="brand" aria-label="Fast IFC" role="img">
           <span className="brand-icon">
             <Box size={23} strokeWidth={1.6} />
           </span>
@@ -1078,11 +1082,10 @@ export default function App() {
             Fast <span className="brand-light">IFC</span>
             <i>•</i>
           </span>
-        </a>
+        </div>
         <span className="header-divider" />
         <span className="workspace">
-          Workspace pessoal <ChevronRight size={13} />
-          <strong>Visualizador</strong>
+          <strong>Visualizador IFC</strong>
         </span>
         <div className="header-right">
           <span className="local-tag">
@@ -1100,6 +1103,9 @@ export default function App() {
             onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
           >
             {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
+          </button>
+          <button className="tutorial-trigger" onClick={() => setTutorial(true)} title="Tutorial passo a passo">
+            <BookOpen size={17} /><span>Tutorial</span>
           </button>
           <button
             className="icon-button"
@@ -1281,7 +1287,7 @@ export default function App() {
               className="button light north-review"
               onClick={() => setNorthReport(true)}
             >
-              Revisar nortes
+              <Compass size={14} /> Revisar nortes
             </button>
           )}
           <div className="tree">
@@ -1732,7 +1738,7 @@ export default function App() {
               <label>Direção <select aria-label="Direção do movimento" value={moveConstraint} onChange={(e) => setMoveConstraint(e.target.value as Constraint)}>
                 <option value="free">Livre</option><option value="ortho">Ortho</option><option value="X">Eixo X</option><option value="Y">Eixo Y</option><option value="Z">Eixo Z</option><option value="horizontal">Plano horizontal</option><option value="face">Plano da face</option>
               </select></label>
-              <button className="button light" type="button" onClick={() => setMode("select")}>Cancelar movimento</button>
+              <button className="button light" type="button" onClick={() => setMode("select")}><X size={14} />Cancelar movimento</button>
             </div>
           )}
           {mode === "move-model" && (
@@ -1779,7 +1785,7 @@ export default function App() {
               {picking === "source"
                 ? "Definir âncora: confira o marcador de snap e clique para confirmar. Esc cancela."
                 : picking === "target"
-                  ? "Mover até ponto: confira o destino e a linha de deslocamento; clique para confirmar. Esc cancela."
+                  ? "Levar âncora ao ponto: confira o destino indicado e clique para confirmar. Esc cancela."
                   : picking === "north-start"
                     ? "Clique no primeiro ponto da direção de norte."
                     : "Clique no segundo ponto, no sentido do norte."}
@@ -2263,8 +2269,8 @@ export default function App() {
             </div>
           )}
           <div className="right-bottom">
-            <button className="help-link" onClick={() => setHelp(true)}>
-              <HelpCircle size={14} />
+            <button className="help-link" onClick={() => setTutorial(true)}>
+              <BookOpen size={14} />
               Primeiros passos
               <ArrowUpRight size={13} />
             </button>
@@ -2295,7 +2301,7 @@ export default function App() {
             <Keyboard size={14} />
             Atalhos
           </span>
-          <b>v2.6.1</b>
+          <b>v2.7.0</b>
         </div>
       </footer>
       {toast && (
@@ -2431,6 +2437,7 @@ export default function App() {
           onClose={() => setNorthReport(false)}
         />
       )}
+      {tutorial && <Tutorial onClose={() => setTutorial(false)} />}
       {help && (
         <div className="modal-backdrop" onClick={() => setHelp(false)}>
           <section className="help-modal" onClick={(e) => e.stopPropagation()}>
