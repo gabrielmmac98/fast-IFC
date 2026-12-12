@@ -1,6 +1,7 @@
 {
   "name": "fast-ifc",
   "version": "2.7.0",
+  "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 3000",

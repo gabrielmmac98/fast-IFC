@@ -10,6 +10,7 @@ const destination = new URL(
 const app = new URL("app/", desktop);
 await rm(app, { recursive: true, force: true });
 await cp(new URL("../dist/", import.meta.url), app, { recursive: true });
+await cp(new URL("../LICENSE", import.meta.url), new URL("LICENSE", app));
 const index = new URL("index.html", app);
 await writeFile(
   index,
@@ -19,6 +20,7 @@ await writeFile(
   ),
 );
 await mkdir(new URL("../delivery/", import.meta.url), { recursive: true });
+await cp(new URL("../LICENSE", import.meta.url), new URL("../delivery/LICENSE", import.meta.url));
 
 const go = process.env.IFC_GO || "go";
 const cwd = fileURLToPath(desktop);

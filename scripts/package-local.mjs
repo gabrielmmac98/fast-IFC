@@ -1,6 +1,8 @@
 import { cp, mkdir, readFile, writeFile, rm, readdir } from "node:fs/promises";
 const destination = new URL("../delivery/Fast-IFC-Local-v2.7.0/", import.meta.url);
 await mkdir(destination, { recursive: true });
+await cp(new URL("../LICENSE", import.meta.url), new URL("LICENSE", destination));
+await cp(new URL("../README.md", import.meta.url), new URL("README.md", destination));
 await rm(new URL("app/", destination), { recursive: true, force: true });
 await cp(new URL("../dist/", import.meta.url), new URL("app/", destination), {
   recursive: true,

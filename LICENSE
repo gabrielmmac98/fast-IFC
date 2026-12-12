@@ -1,0 +1,223 @@
+LICENÇA FAST IFC — USO NÃO COMERCIAL
+Versão 1.0 — 12 de dezembro de 2026
+
+Copyright © 2026 Gabriel Machado.
+Todos os direitos não concedidos expressamente nesta licença são reservados.
+
+1. OBJETO E TITULARIDADE
+
+Esta licença regula o uso do código-fonte, executáveis, documentação, recursos
+gráficos e demais materiais originais do projeto Fast IFC que sejam distribuídos
+com este documento e sobre os quais Gabriel Machado ("Titular") detenha os
+respectivos direitos (em conjunto, "Software").
+
+O Software é protegido por direitos autorais e demais direitos aplicáveis.
+Sua disponibilização pública não o coloca em domínio público, não transfere sua
+titularidade e não constitui autorização para uso comercial. Trata-se de uma
+licença proprietária de código disponível, com restrição de uso comercial.
+
+Componentes e materiais de terceiros estão sujeitos à cláusula 6.
+
+2. DEFINIÇÕES
+
+"Você" significa a pessoa física ou jurídica que utiliza, copia, modifica ou
+distribui o Software.
+
+"Uso não comercial" significa uso exclusivamente pessoal, de estudo, ensino,
+pesquisa ou experimentação sem finalidade comercial e sem benefício econômico
+direto ou indireto para Você, para clientes ou para terceiros. A condição de
+instituição de ensino, entidade sem fins lucrativos ou projeto gratuito não
+basta, por si só, para caracterizar uma atividade como não comercial.
+
+"Uso comercial" inclui, entre outras situações:
+
+(a) uso em atividades empresariais, profissionais ou econômicas, inclusive uso
+    interno de empresas e uso por profissionais autônomos;
+(b) elaboração, conferência, coordenação, análise ou entrega de projetos,
+    relatórios ou outros serviços para clientes, em atividades remuneradas ou
+    que apoiem uma atividade econômica;
+(c) venda, revenda, aluguel, assinatura, licenciamento, sublicenciamento,
+    hospedagem remunerada ou oferta do Software como serviço;
+(d) incorporação do Software ou de partes dele a produtos, plataformas,
+    serviços, fluxos operacionais ou soluções com finalidade comercial;
+(e) distribuição do Software como parte de uma oferta comercial, ainda que
+    seu preço não seja destacado ou que o Software seja anunciado como gratuito;
+(f) monetização por publicidade, patrocínio, cobrança de acesso ou outros
+    benefícios econômicos vinculados à disponibilização do Software.
+
+A ausência de cobrança direta pelo Software não descaracteriza o uso comercial.
+Ensino e pesquisa realizados com finalidade de exploração comercial, prestação
+de serviços ou atendimento a clientes também dependem de autorização.
+
+"Versão modificada" significa uma versão do Software que contenha alterações,
+adaptações, traduções ou outras obras derivadas de suas partes protegidas.
+
+3. PERMISSÕES PARA USO NÃO COMERCIAL
+
+Observadas as condições desta licença, o Titular concede a Você uma licença
+mundial, gratuita, não exclusiva e limitada a finalidades estritamente não
+comerciais para:
+
+(a) acessar, instalar e executar o Software;
+(b) estudar o código-fonte e produzir cópias para uso e segurança;
+(c) compilar, modificar e adaptar o Software para finalidades não comerciais;
+(d) compartilhar cópias originais ou modificadas, inclusive código-fonte e
+    executáveis, exclusivamente para finalidades não comerciais, observadas
+    as condições de distribuição da cláusula 5.
+
+Nenhuma dessas permissões autoriza uso comercial, cessão de titularidade ou
+concessão de direitos mais amplos do que os previstos neste documento.
+
+4. USO COMERCIAL SOMENTE COM AUTORIZAÇÃO
+
+Qualquer uso comercial do Software ou de suas partes protegidas, inclusive de
+versões modificadas, exige autorização prévia, expressa e por escrito do
+Titular, por meio de licença comercial ou outro instrumento escrito que
+identifique o uso autorizado e suas condições.
+
+Silêncio, acesso ao repositório, download, criação de cópia ou fork, envio de
+contribuição, ausência de bloqueio técnico ou ausência de resposta a uma
+solicitação não constituem autorização comercial. O Titular poderá estabelecer
+condições específicas, inclusive remuneração, limites de usuários, prazo,
+território e modalidade de utilização.
+
+Para solicitar autorização comercial, contate o responsável pelo repositório
+oficial em https://github.com/gabrielmmac98/fast-IFC ou o perfil do Titular em
+https://github.com/gabrielmmac98, descrevendo a organização ou profissional,
+a finalidade pretendida e a forma de disponibilização ou utilização.
+
+5. CONDIÇÕES DE CÓPIA, MODIFICAÇÃO E DISTRIBUIÇÃO
+
+Toda cópia ou distribuição permitida deverá:
+
+(a) incluir integralmente esta licença e preservar os avisos de autoria,
+    propriedade e licenciamento aplicáveis;
+(b) manter a restrição de uso comercial sem autorização, inclusive nas partes
+    protegidas incorporadas a versões modificadas;
+(c) identificar de maneira clara as alterações feitas e o responsável pela
+    versão modificada, sem apresentá-la como versão oficial do Titular;
+(d) não impor termos que pretendam conceder uso comercial do Software ou
+    eliminar as restrições e avisos desta licença;
+(e) preservar os avisos e cumprir as obrigações das licenças de terceiros.
+
+Cada destinatário recebe as permissões aplicáveis diretamente desta licença,
+sem autorização para que o distribuidor outorgue uma licença comercial sobre
+partes pertencentes ao Titular. Você não poderá afirmar que detém poderes para
+representar o Titular ou autorizar usos em seu nome.
+
+A distribuição não comercial não autoriza a cobrança pelo Software nem sua
+inclusão em oferta remunerada. Serviços comerciais relacionados ao Software
+que dependam de sua execução, modificação ou distribuição exigem autorização
+nos termos da cláusula 4.
+
+6. COMPONENTES E DIREITOS DE TERCEIROS
+
+Esta licença abrange somente os direitos que o Titular pode legitimamente
+conceder. Bibliotecas, dependências, fontes, recursos, contribuições e outros
+materiais de terceiros continuam sujeitos aos seus próprios direitos e
+licenças, identificados nos respectivos arquivos, avisos ou distribuições.
+
+Este documento não substitui, restringe nem amplia licenças independentes de
+terceiros. A restrição de uso comercial desta licença não se aplica, por si só,
+a componentes que possam ser utilizados de forma independente sob outra
+licença. O uso do conjunto que contenha partes do Software protegidas por esta
+licença continua sujeito às condições aqui estabelecidas.
+
+Uma autorização do Titular não concede direitos de terceiros que ele não possa
+licenciar. Você deverá obter separadamente as autorizações adicionais que
+forem necessárias.
+
+7. MODELOS, DADOS E RESULTADOS DO USUÁRIO
+
+Os direitos sobre arquivos IFC, modelos, projetos, imagens, medições, relatórios
+e demais dados fornecidos ou produzidos por Você permanecem com seus respectivos
+titulares. Esta licença não transfere tais direitos ao Titular nem aplica
+automaticamente suas condições ao conteúdo independente do usuário.
+
+Isso não dispensa autorização comercial quando o próprio Software for utilizado
+em uma atividade comercial para processar ou produzir esse conteúdo. Você é
+responsável por ter autorização para utilizar os arquivos e dados envolvidos.
+
+8. NOME, MARCAS E IDENTIFICAÇÃO
+
+Esta licença não concede direito de registrar ou explorar comercialmente o
+nome Fast IFC, sua identidade visual, logotipos ou sinais distintivos, nem de
+sugerir patrocínio, certificação, vínculo ou endosso do Titular.
+
+Referências verídicas à origem do Software e a reprodução de avisos necessários
+à atribuição são permitidas. Versões modificadas devem ser identificadas como
+não oficiais, preservando a autoria das partes originais.
+
+9. DISPONIBILIZAÇÃO EM REPOSITÓRIO PÚBLICO
+
+As funcionalidades de visualização, cópia e fork previstas pelas regras da
+plataforma de hospedagem não constituem uma licença comercial. Eventuais
+permissões exigidas pelos termos aplicáveis da plataforma permanecem limitadas
+aos seus próprios termos e não colocam o Software em domínio público.
+
+10. AUSÊNCIA DE GARANTIAS E RESPONSABILIDADE PELO USO
+
+NA MÁXIMA EXTENSÃO PERMITIDA PELA LEGISLAÇÃO APLICÁVEL, O SOFTWARE É FORNECIDO
+"NO ESTADO EM QUE SE ENCONTRA" E "CONFORME DISPONÍVEL", SEM GARANTIAS EXPRESSAS,
+IMPLÍCITAS OU LEGAIS QUE POSSAM SER VALIDAMENTE EXCLUÍDAS, INCLUSIVE GARANTIAS DE
+COMERCIALIZAÇÃO, ADEQUAÇÃO A UMA FINALIDADE, PRECISÃO, DISPONIBILIDADE, SEGURANÇA
+OU AUSÊNCIA DE ERROS.
+
+O Titular não assume obrigação de prestar suporte, manutenção, atualizações,
+correções, compatibilidade ou disponibilidade contínua do Software.
+
+O Software é uma ferramenta de apoio e não substitui a conferência dos dados,
+a validação dos resultados ou a responsabilidade técnica exigida para projetos
+e decisões profissionais. Seu uso e a confiança em seus resultados são de
+responsabilidade de Você, respeitadas as normas legais obrigatórias.
+
+11. LIMITAÇÃO DE RESPONSABILIDADE
+
+NA MÁXIMA EXTENSÃO PERMITIDA PELA LEGISLAÇÃO APLICÁVEL, O TITULAR NÃO SERÁ
+RESPONSÁVEL POR DANOS DIRETOS, INDIRETOS, INCIDENTAIS, ESPECIAIS OU CONSEQUENCIAIS,
+PERDA DE DADOS, LUCROS CESSANTES, INTERRUPÇÃO DE ATIVIDADES OU OUTROS PREJUÍZOS
+DECORRENTES DO USO, DA IMPOSSIBILIDADE DE USO OU DA DISTRIBUIÇÃO DO SOFTWARE,
+AINDA QUE TENHA SIDO INFORMADO DA POSSIBILIDADE DESSES DANOS.
+
+As exclusões e limitações desta licença não afastam direitos irrenunciáveis nem
+responsabilidades que não possam ser excluídas ou limitadas por lei.
+
+12. DESCUMPRIMENTO E ENCERRAMENTO
+
+As permissões concedidas por esta licença cessam automaticamente em caso de
+descumprimento de suas condições. Nessa hipótese, Você deverá interromper os
+usos não autorizados, cessar a distribuição irregular e eliminar as cópias sob
+seu controle que não possam ser legitimamente mantidas, ressalvadas obrigações
+legais de conservação e direitos independentes validamente adquiridos.
+
+A correção do descumprimento não elimina a responsabilidade por violações
+anteriores. O restabelecimento das permissões dependerá de regularização e de
+autorização expressa e por escrito do Titular.
+
+O encerramento das suas permissões não cancela automaticamente as permissões
+de destinatários que estejam cumprindo esta licença. Permanecem aplicáveis as
+cláusulas que, por sua natureza, devam sobreviver ao encerramento, inclusive
+as relativas a titularidade, uso comercial, atribuição e responsabilidade.
+
+13. VERSÕES, AUTORIZAÇÕES SEPARADAS E DISPOSIÇÕES GERAIS
+
+Esta versão da licença aplica-se às cópias do Software distribuídas com ela.
+Licenças e autorizações anteriores validamente concedidas não são revogadas
+retroativamente por este documento. Versões futuras do Software poderão ser
+distribuídas sob condições diferentes, sem alteração automática das permissões
+já validamente concedidas para cópias anteriores.
+
+Um instrumento escrito específico celebrado com o Titular poderá autorizar
+usos comerciais e estabelecer condições distintas para os usos que identifique.
+A mera tolerância a um descumprimento não constitui renúncia de direitos nem
+modificação desta licença.
+
+Se alguma disposição for considerada inválida ou inexequível, as demais
+permanecerão aplicáveis na extensão permitida por lei. Esta licença deve ser
+interpretada de forma compatível com as normas obrigatórias e com os direitos
+de terceiros. Eventuais controvérsias observarão as regras legais aplicáveis
+de competência e jurisdição, sem afastar competências obrigatórias.
+
+O exercício das permissões desta licença pressupõe o cumprimento de suas
+condições. Se Você não as aceitar ou não puder cumpri-las, não deverá exercer
+os direitos que dependam da autorização aqui concedida.
